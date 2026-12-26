@@ -445,13 +445,15 @@ function makeTable(canvas,notify){
     const display=player.status||'DIRECTOR'
     const accent=player.tone||'#243131'
     const name=player.name.toUpperCase()
-    const texkey='seat:'+name+':'+display+':'+accent+':'+Number(!!player.selected)
+    const texkey='seat:'+name+':'+display+':'+accent+':'
     const figure=pawn(p,0,0,playerColors[index],.86,player.revealed)
     const plate=group(p,0,.08,.814)
     plate.rotation.x=plateAngle
     slab(plate,0,.002,0,2.217,.19,.861,.069,'#38211a',.038)
     slab(plate,0,.187,0,2.19,.041,.836,.048,brass,.011)
-    face(plate,0,.231,0,2.135,.79,.031,texkey,()=>Type.badge(name,display,accent,player.selected))
+    const badge=selected=>face(plate,0,.231,0,2.135,.79,.031,texkey+Number(!!selected),
+      ()=>Type.badge(name,display,accent,selected))
+    const paper=badge(player.selected)
     shadow(p,0,.855,2.38,.98,.7,.09)
     if(player.revealed!==undefined){
       const medal=signet(p,.812,.113,-.014,.339,player.revealed)
@@ -463,9 +465,21 @@ function makeTable(canvas,notify){
     }
     if(player.choice){
       hit(p,player.choice)
-      const halo=mesh(p,get(geo,'ring',()=>new T.RingGeometry(.554,.603,48)),material('+#ffc666'),0,.015,0,false)
+      const halo=mesh(p,get(geo,'seatHalo',()=>new T.TorusGeometry(.58,.038,8,48)),material('+#ffc666'),0,.029,0,false)
       halo.rotation.x=-pi/2
       p.userData.glow=halo;p.userData.lift=figure;p.userData.title=name
+      if(player.voted!=null){
+        let gold
+        p.userData.markSpeaker=key=>{
+          const active=player.choice===key
+          if(active&&!gold)gold=badge(true)
+          if(gold)gold.visible=active
+          paper.visible=!active
+          halo.visible=active
+          p.userData.defaultY=active ? .16 : 0
+        }
+        p.userData.markSpeaker(live.speaker)
+      }
     }
     if(player.voted!==null&&player.voted!==undefined){
       const ballot=card(p,.736,.102,-.095,.72,1.032,-.16,{key:'vote'+player.voted,draw:()=>Type.ballot(player.voted)},'back',.04,false)
@@ -476,6 +490,13 @@ function makeTable(canvas,notify){
       const token=coin(p,-.74,.013,-.14,brass,.65)
       drop(token,1,.08)
     }
+  }
+  // Leave the ballot cards and camera in place while another director speaks.
+  function speaker(key){
+    live.speaker=live.speaker===key?null:key
+    for(const p of interactive)p.userData.markSpeaker?.(live.speaker)
+    invalidate()
+    return live.speaker
   }
   function credential(parent,model,mobile){
     const item=model.cards[0],{seat,stamp}=item
@@ -905,5 +926,5 @@ function makeTable(canvas,notify){
     orbit(state.yaw,state.tilt)
     glide(210)
   }
-  return {home,reset,zoom,toScreen,state,interactive,change,nudge,visit,operate,hqAction:()=>hq?.action(state.hq)}
+  return {home,reset,zoom,toScreen,state,interactive,change,nudge,visit,operate,speaker,hqAction:()=>hq?.action(state.hq)}
 }

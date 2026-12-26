@@ -39,6 +39,7 @@ function rules(){
    <h3>Name the CEO</h3><p>Once both sides have a resolution, everyone gets one anonymous guess. A majority naming Jensen fires him on the spot. Otherwise play continues until one side has three resolutions.</p>
    <h3>At the table</h3><p>Choose a pawn or nameplate to nominate. Tap cards to play them. Drag the table to rotate, scroll or pinch to zoom and use the center camera control to reset. Check the book for public votes.</p>
    <p>Play solo against simulated directors or share one device. Keep it facing away from the group during private turns. The deck has five Fire cards and five Pay cards, plus one extra Pay card with five or six players.</p>
+   <h3>Read the room</h3><p>In solo play, tap another pawn after the count to hear that director defend their vote. They can bluff. If a signed recommendation contradicts the claim, the chair lied. If the CFO switched, nobody else can verify what the chair offered.</p>
    <h3>Private roles</h3><p>Pawn colors identify seats. Your card and seal show your allegiance. Founders can match the smaller pawns in their folio to the CEO and other allies. Use My role to check your card in solo play or on your private turn. Hide it before handing over a shared device. Everyone’s seals appear together at the end.</p>
    <h3>Explore HQ</h3><p>Use the compass or press E to visit the exhibits. Pick one and tap it again to try it. Keys 1–3 move between exhibits. Escape returns to the same turn. A shared device will ask the current player to reopen a private turn.</p>
    <p class="fine">Founder Killer is fictional startup satire. Unaffiliated with YC or NVIDIA.</p><button class="btn hot" data-act="close">Back to table</button>`)
@@ -105,7 +106,7 @@ function players(opts){
     if(you)status='YOU · '+status
     return {name:g.roster[i],tone,status,mark:!opts.end&&chair,selected:opts.selected===i,
       ...(opts.end?{revealed:g.roles[i]}:{}),
-      choice:opts.available?.includes(i)?'pick'+i:null,voted:opts.count?g.votes[i]:null}
+      choice:opts.available?.includes(i)||(opts.count&&g.solo&&!you)?'pick'+i:null,voted:opts.count?g.votes[i]:null}
   })
 }
 // All inputs are mirrored in the DOM. Canvas targets and keyboard actions share callbacks.
@@ -209,6 +210,64 @@ function cast(v){
   if(g.phase==='vote')return transfer(g.votes.length,'Election',()=>vote(g.votes.length))
   rollcall()
 }
+// Public statements can be spin. The only inputs are the minutes and the
+// displayed names. Reading a comment never consumes game randomness.
+function comments(history){
+  const vote=history.at(-1),past=history.slice(0,-1)
+  const {chair,nominee:nom}=vote
+  const a=name(chair),b=name(nom)
+  const last=past.at(-1)
+  const blocked=last?.kind==='election'&&!last.pass
+  const deals=past.filter(r=>r.kind==='resolution'&&r.slot!==null)
+  const lie=deals.findLast(r=>r.chair===chair&&r.slot===0&&r.policy!==r.claim)
+  const kept=deals.findLast(r=>r.chair===chair&&r.slot===0&&r.policy===r.claim)
+  const track=deals.findLast(r=>r.nominee===nom)
+  const used=new Set()
+  return vote.votes.map((yes,i)=>{
+    if(!i)return null
+    if(i===chair){
+      if(blocked)return `I preferred ${b} to a blind draw.`
+      if(!vote.pass)return `I picked ${b} to keep me honest. I’d do it again.`
+      if(track)return `I’ve seen ${b} ${track.slot?'switch folders':'sign a deal'}. That’s who I want.`
+      return `I’ll pick the motion. ${b} can check my work.`
+    }
+    if(i===nom){
+      if(!yes)return `I didn’t ask to sign off on ${a}’s deal.`
+      if(lie)return `${a} bluffed before. I want the final say.`
+      if(!vote.pass)return `I wanted a chance to check ${a}’s pitch.`
+      return blocked?'I’d rather read the chair than draw blind.':`If I don’t buy ${a}’s pitch, I can switch.`
+    }
+    const reasons=[]
+    if(lie){
+      const evidence=`${a} said ${policy(lie.claim)}. We got ${policy(lie.policy)}.`
+      reasons.push(evidence+(yes?` I’m betting on ${b}.`:' That cost my vote.'))
+    }
+    if(blocked){
+      if(last.nominee===nom&&last.votes[i]!==yes)reasons.push(yes?`I’ve changed my mind. ${b} beats a blind draw.`:`I backed ${b} once. That was enough.`)
+      reasons.push(yes?`Another no leaves it to the deck. I’ll take ${b}.`:`I’d risk a blind draw before trusting this pair.`)
+    }
+    const prev=past.findLast(r=>r.kind==='election'&&r.chair!==nom&&r.nominee!==nom&&r.nominee!==i)
+    if(prev&&prev.votes[i]===prev.votes[nom]&&yes)reasons.push(`${b} and I both voted ${prev.votes[i]?'for':'against'} ${name(prev.nominee)}.`)
+    if(prev&&prev.votes[i]!==prev.votes[nom]&&!yes)reasons.push(`${b} and I disagreed over ${name(prev.nominee)}. I’m still wary.`)
+    if(track?.slot===1)reasons.push(yes?`${b} switched folders before. I like the nerve.`:`${b} switched us into ${policy(track.policy)}. Once was enough.`)
+    if(kept&&yes)reasons.push(`${a} promised ${policy(kept.claim)} and delivered. Good enough for me.`)
+    const lines=yes?[
+      `I want to see what ${b} does with the pen.`,`Let ${a} make a pitch we can check.`,
+      `I thought ${b} deserved a shot.`,`I’d trust ${b} to spot a bluff.`,
+      `I’d rather get a motion on the books.`,`I want ${a} on the record before the chair rotates.`,
+      `${b} can handle the pressure.`,`I’m holding them both to this vote.`
+    ]:[
+      `I’d rather hear the next chair’s pick.`,`I don’t trust ${b} to push back on ${a}.`,
+      `I want someone else checking ${a}’s work.`,`I’m keeping ${b} away from the signature line.`,
+      `I’d take ${b} under a different chair.`,`That’s a lot of trust to put in ${a}.`,
+      `I don’t like those two working together.`,`I’d rather see ${b} run the meeting.`
+    ]
+    const start=(i+past.length)%lines.length
+    const line=reasons.concat(lines.slice(start),lines.slice(0,start)).find(s=>!used.has(s))
+    used.add(line)
+    return line
+  })
+}
 function rollcall(){
   actions={}
   const yes=g.votes.filter(Boolean).length,passed=g.history.at(-1).pass
@@ -221,7 +280,20 @@ function rollcall(){
     if(g.chair===0)return offer()
     R.recommend(g,...bot(g.chair).offer());announcement()
   }
-  render('rollcall',(passed?'Elected':'Rejected')+' · '+yes+' to '+(g.seats.length-yes),msg,btn('continue',passed?'Open the meeting':g.failed===2?'Draw a motion':'Next chair',proceed),{count:true})
+  let controls=btn('continue',passed?'Open the meeting':g.failed===2?'Draw a motion':'Next chair',proceed)
+  const prompt=msg+(g.solo?' Tap a director to ask about their vote.':'')
+  if(g.solo){
+    const statements=comments(g.history)
+    const ask=i=>{
+      const key=desk.speaker('pick'+i)
+      const who=`<b class="speaker">${name(i)} · ${g.votes[i]?'Yes':'No'}</b>`
+      hud.querySelector('.cue p').innerHTML=key?`${who} “${statements[i]}”`:prompt
+      for(const button of hud.querySelectorAll('.seatKey'))button.setAttribute('aria-pressed',String(button.dataset.act===key))
+    }
+    const voters=g.seats.slice(1).map(i=>btn('pick'+i,'Ask '+name(i),()=>ask(i),'seatKey')).join('')
+    controls+='<div class="keys">'+voters+'</div>'
+  }
+  render('rollcall',name(g.nominee)+(passed?' elected':' rejected')+' · '+yes+' to '+(g.seats.length-yes),prompt,controls,{count:true})
 }
 function offer(){
   actions={}

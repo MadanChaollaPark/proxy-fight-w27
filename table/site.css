@@ -75,6 +75,7 @@ dialog p{margin:16px 0;font-size:16px;color:#e1e2ce}
 .cue h2:focus{outline:none}
 .cue p{margin:7px auto 0;color:#fcf6e7;text-shadow:0 1px 7px #030702;font-size:clamp(15px,1.96vh,20px);max-width:680px;text-wrap:balance}
 .red{color:#ff7955}.green{color:#82e4c4}h2 b{font-weight:inherit}
+.speaker{color:var(--gold);font:.9em var(--mono);text-transform:uppercase;white-space:nowrap;margin-right:.36em}
 .playing .row{margin-top:16px}
 .btn.mint{background:#95e8c6;box-shadow:0 3px #357653;border-color:#b1f2db}
 .keys{position:absolute;bottom:107%;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:5px}

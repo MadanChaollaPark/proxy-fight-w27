@@ -18,7 +18,9 @@ const Rules=(()=>{
     const seats=Array.from({length:n},(_,i)=>i)
     const roles=shuffle(seats.map(i=>i===0?2:i<Math.floor((n-1)/2)?1:0),rnd)
     const deck=shuffle([FIRE,FIRE,FIRE,FIRE,FIRE,PAY,PAY,PAY,PAY,PAY,...(n<=6?[PAY]:[])],rnd)
-    const game={roster:[...roster],seats,roles,solo,deck,history:[],score:[0,0],
+    // An independent temperament stays with each director for this match.
+    const boldness=seats.map(()=>2*rnd()-1)
+    const game={roster:[...roster],seats,roles,solo,deck,boldness,history:[],score:[0,0],
       chair:0,nominee:null,phase:'nominate',votes:[],failed:0,pair:null,
       claim:null,checked:false,finish:null,winner:null,prev:null,rnd}
     return game
@@ -99,45 +101,115 @@ const Rules=(()=>{
       ceo:role===1?g.roles.indexOf(2):null,
       pair:g.phase==='recommend'&&i===g.chair?g.pair.slice():null,
       allies:role===1?g.seats.filter(j=>j!==i&&g.roles[j]>0):[],
-      history:g.history,score:g.score.slice(),eligible:eligible(g),failed:g.failed}
+      boldness:g.boldness[i],history:g.history.slice(),score:g.score.slice(),eligible:eligible(g),failed:g.failed}
   }
-  // A bot never reads the undealt deck, the current ballots or an unseen hand.
-  function bot(v,rnd=Math.random){
-    const suspicion=v.seats.map(()=>0)
+  const limit=(x,min=-1,max=1)=>Math.max(min,Math.min(max,x))
+  const side=policy=>policy===PAY?1:-1
+  function readBoard(v){
+    const record=v.seats.map(()=>({lean:0,kept:0,broken:0,agreement:0,backing:0,switches:0,signs:0}))
+    // A chair's credibility and apparent allegiance are different questions.
+    // Switching never reveals what was in the recommended folder. A CFO can
+    // only act on the claim, even if the signed motion later contradicts it.
     for(const r of v.history){
-      if(r.kind==='resolution'&&r.slot!==null){
-        const direction=r.policy===PAY?1:-1
-        suspicion[r.nominee]+=direction*(r.slot===0?.52:.72)
-        suspicion[r.chair]+=direction*(r.slot===0?1.12:-.24)
-        if(r.slot===0&&r.policy!==r.claim)suspicion[r.chair]+=.72
-      }
-      if(r.kind==='election'){
-        const affinity=suspicion[r.nominee]
-        r.votes.forEach((yes,i)=>{suspicion[i]+=(yes?1:-1)*affinity*.12})
+      if(r.kind!=='resolution'||r.slot===null)continue
+      const chair=record[r.chair],cfo=record[r.nominee]
+      if(r.slot===0){
+        if(r.claim===r.policy)chair.kept++
+        else chair.broken++
+        chair.lean+=side(r.policy)*.88
+        cfo.lean+=side(r.claim)*.47
+        cfo.signs++
+      }else{
+        chair.lean+=side(r.claim)*.18
+        cfo.lean-=side(r.claim)*.54
+        cfo.switches++
       }
     }
-    const risk=i=>v.allies.includes(i)?(v.team?2.6:-2.6):suspicion[i]*(v.team?1:-1)
-    const favorite=(list,score)=>list.map(i=>[i,score(i)+rnd()*1.9]).sort((a,b)=>b[1]-a[1])[0][0]
+    // Revisit early votes in light of later evidence. An unusual vote says
+    // more than a unanimous one. No recursive propagation through a bloc.
+    for(const r of v.history){
+      if(r.kind!=='election')continue
+      const chair=record[r.chair],cfo=record[r.nominee]
+      const ticket=limit(.55*chair.lean+.8*cfo.lean)
+      const share=r.votes.filter(Boolean).length/r.votes.length
+      cfo.backing+=.32*limit(chair.lean)
+      for(const [i,yes] of r.votes.entries()){
+        if(i===r.chair||i===r.nominee)continue
+        const weight=yes?1-share:share
+        record[i].backing+=(yes?1:-1)*weight*ticket*.46
+        record[i].agreement+=(yes===r.votes[v.i]?1:-1)*weight
+      }
+    }
+    return record
+  }
+  // The bot receives a seat view, never the game, deck or open ballot box.
+  function bot(v,rnd=Math.random){
+    const record=readBoard(v),bold=v.boldness??0
+    const close=v.score.includes(2)
+    const cover=!v.history.some(r=>r.kind==='inquiry')
+    // Multiple allies give Founders space to split their votes and keep
+    // someone in reserve. They take fewer chances at match point.
+    const discretion=Math.max(0,v.allies.length-1)*(close ? .18 : .35)
+    const ally=i=>v.allies.includes(i)
+    const leaning=i=>limit(record[i].lean+record[i].backing,-1.6,1.6)
+    const trust=i=>{
+      if(ally(i))return 1.35
+      if(v.role===1)return -.69
+      return side(v.team)*leaning(i)+.23*limit(record[i].agreement)
+    }
+    // Weighted preferences leave room to try an untested director.
+    function favorite(list,score){
+      const weights=list.map(i=>Math.exp(score(i)))
+      let roll=rnd()*weights.reduce((a,b)=>a+b)
+      return list.find((i,k)=>(roll-=weights[k])<0)??list.at(-1)
+    }
     return {
-      nominate:()=>favorite(v.eligible,risk),
+      nominate:()=>favorite(v.eligible,i=>{
+        const last=v.history.at(-1)
+        const rejected=last?.kind==='election'&&!last.pass&&last.nominee===i
+        // Don't keep putting the CEO in the spotlight before the inquiry.
+        const spotlight=cover&&i===v.ceo&&!close ? .96-.27*bold : 0
+        const scrutiny=ally(i)&&cover ? Math.max(0,leaning(i)) : 0
+        return trust(i)*(close?1.25:.92)*(1-discretion)-spotlight-scrutiny-.47*record[i].broken-(rejected?1.3:0)
+      }),
       vote:()=>{
-        if([v.chair,v.nominee].includes(v.i))return true
-        const trust=risk(v.nominee)+risk(v.chair)*.66
-        return rnd()<Math.min(.91,Math.max(.12,.53+trust*.2+(v.failed?.1:0)))
+        if(v.i===v.chair)return true
+        const chair=record[v.chair]
+        const credibility=limit(.05*chair.kept-.2*chair.broken,-.32,.1)
+        const self=v.i===v.nominee
+        const confidence=(trust(v.chair)*.81+(self?0:trust(v.nominee)))*(1-discretion)
+        // After a rejection, weigh this ticket against a blind draw. A
+        // nominee can still refuse a chair with a record of false claims.
+        const urgency=v.failed?(confidence<-.85?-.08:.13):0
+        const chance=(self ? .92 : .54)+.085*bold+credibility+urgency+confidence*(close ? .23 : .17)
+        return rnd()<limit(chance,.07,self ? .99 : .93)
       },
       offer:()=>{
-        const mixed=v.pair[0]!==v.pair[1]
-        const otherWillSwitch=risk(v.nominee)<-.55
+        const cfo=record[v.nominee],friendly=trust(v.nominee)
+        const mixed=v.pair[0]!==v.pair[1],known=ally(v.nominee)
         const best=mixed?v.pair.indexOf(v.team):0
-        const chosen=mixed&&(rnd()<(otherWillSwitch?.65:.16))?1-best:best
-        const claim=v.team===PAY&&rnd()<.66?FIRE:v.pair[chosen]
-        return [chosen,claim]
+        // Against a habitual switcher, sometimes put the desired motion
+        // second. An ally is worth a straight recommendation.
+        const bait=.06-.24*friendly+.22*limit(cfo.switches-cfo.signs)+.08*bold
+        const chosen=mixed&&!known&&rnd()<limit(bait,.03,.72)?1-best:best
+        const card=v.pair[chosen]
+        const bluff=known ? .025 : (v.team===PAY&&card===PAY&&cover ? .44 : .055)
+        const risk=bluff+.09*bold-.13*record[v.i].broken+(close&&mixed ? .05 : 0)
+        return [chosen,rnd()<limit(risk,.015,.72)?1-card:card]
       },
       decide:()=>{
-        const believes=(v.claim===v.team?1:-1)*.14
-        return rnd()<Math.min(.88,Math.max(.14,.54+believes+risk(v.chair)*.18))?0:1
+        const chair=record[v.chair]
+        const credibility=limit(.22+.055*chair.kept-.36*chair.broken,-.21,.31)
+        const message=(v.claim===v.team?1:-1)*credibility
+        const sign=.54+(message+.17*trust(v.chair))*(close?1.18:1)-.065*bold
+        return rnd()<limit(sign,.07,.94)?0:1
       },
-      accuse:()=>favorite(v.seats.filter(j=>j!==v.i&&!v.allies.includes(j)),k=>v.team?-suspicion[k]:suspicion[k])
+      accuse:()=>favorite(v.seats.filter(i=>i!==v.i&&!ally(i)),i=>{
+        // Look for a beneficiary of Pay supporters as well as a signer.
+        // The CEO has no list of allies. Founders avoid naming their own.
+        if(v.team===PAY)return -.83*leaning(i)
+        return (leaning(i)+.38*record[i].backing+.21*record[i].broken)*(3+v.seats.length*.34+.58*bold)
+      })
     }
   }
   return {create,eligible,nominate,cast,open,recommend,review,next,accuse,view,bot,names,titles,FIRE,PAY}
