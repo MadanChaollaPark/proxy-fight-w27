@@ -32,12 +32,19 @@ const Rules=(()=>{
     requireMove(g.phase==='nominate'&&eligible(g).includes(j))
     g.nominee=j;g.phase='vote';g.votes=[]
   }
+  // Views share completed entries. Seal the arrays as well as the objects,
+  // especially the outcome that open() consults after a public roll call.
+  function record(g,event){
+    if(event.votes)Object.freeze(event.votes)
+    if(event.counts)Object.freeze(event.counts)
+    g.history.push(Object.freeze(event))
+  }
   function cast(g,yes){
     requireMove(g.phase==='vote'&&typeof yes==='boolean')
     g.votes.push(yes)
     if(g.votes.length<g.seats.length)return
     const pass=g.votes.filter(Boolean).length>g.seats.length/2
-    g.history.push({kind:'election',chair:g.chair,nominee:g.nominee,votes:g.votes.slice(),pass})
+    record(g,{kind:'election',chair:g.chair,nominee:g.nominee,votes:g.votes.slice(),pass})
     g.phase='rollcall'
     g.failed=pass?0:g.failed+1
   }
@@ -69,7 +76,7 @@ const Rules=(()=>{
   }
   function sign(g,policy,slot){
     g.score[policy]++
-    g.history.push({kind:'resolution',policy,slot,claim:g.claim,chair:g.chair,nominee:g.nominee})
+    record(g,{kind:'resolution',policy,slot,claim:g.claim,chair:g.chair,nominee:g.nominee})
     g.phase='signed'
     g.pair=null
     if(g.score[policy]>=3){g.winner=policy;g.finish='resolutions'}
@@ -90,14 +97,15 @@ const Rules=(()=>{
     const success=pick!==-1&&g.roles[pick]===2
     // The inquiry is anonymous. Keep the tally, never the list of who
     // suspected whom in the public record or the views used by bots.
-    g.history.push({kind:'inquiry',counts,pick,success})
+    record(g,{kind:'inquiry',counts,pick,success})
     g.votes=[]
     g.phase='finding'
     if(success){g.winner=FIRE;g.finish='inquiry'}
   }
   function view(g,i){
+    requireMove(g.seats.includes(i))
     const role=g.roles[i]
-    return {i,role,team:Number(role>0),seats:g.seats,chair:g.chair,nominee:g.nominee,claim:g.claim,
+    return {i,role,team:Number(role>0),seats:g.seats.slice(),chair:g.chair,nominee:g.nominee,claim:g.claim,
       ceo:role===1?g.roles.indexOf(2):null,
       pair:g.phase==='recommend'&&i===g.chair?g.pair.slice():null,
       allies:role===1?g.seats.filter(j=>j!==i&&g.roles[j]>0):[],

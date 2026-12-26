@@ -7,7 +7,8 @@ const xml=s=>String(s).replace(/[<>&"']/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;'
 const icon=(path)=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`
 const book=icon('M5 3h14v18H5zM9 8h6M9 12h6M9 16h4')
 const next=icon('M4 12h16m-7-7 7 7-7 7')
-let desk,g,actions={},voice=false,ctx,activePhase='',currentPlayer=0,baseCount=5,customNames=R.names.slice(),lastMode=true
+let desk,g,actions={},voice=false,ctx,activePhase='',currentPlayer=0,baseCount=5,lastMode=true
+const soloNames=R.names.slice(),sharedNames=R.names.slice()
 let resumeTurn=null
 const privateTurns=new Set(['role','peek','vote','offer','claim','review','guess'])
 const name=i=>xml(g.roster[i])
@@ -37,9 +38,9 @@ function popup(title,content,style=''){
 function rules(){
   popup('How to play',`<p>Jensen has a seat on the board under a false name. Win three resolutions or expose him before his pay package goes through.</p>
    <h3>Pick a side in secret</h3><p>The majority, the ${fire} faction called the Fascists, wants Jensen fired. The Founders and the hidden CEO want ${pay}. Founders know their allies. Jensen only knows his own role.</p>
-   <h3>Elect a finance chief</h3><p>The chair nominates a CFO. The last elected CFO must sit out the nomination. Everyone votes, including both candidates. More than half must vote Yes. Two rejections in a row put the top motion straight onto the board.</p>
+   <h3>Elect a finance chief</h3><p>The chair nominates a CFO. The last elected CFO can still vote and take the chair, but can’t be nominated again until someone else is elected. Everyone votes. More than half must vote Yes. Two rejections in a row put the top motion straight onto the board.</p>
    <h3>Sign or switch</h3><p>The chair privately reads two motions, recommends one and announces what it says. They may lie. The CFO sees the announcement and the sealed backs. They can sign the recommendation or switch to the other motion. The unused motion stays secret.</p>
-   <h3>Name the CEO</h3><p>Once both sides have a resolution, everyone gets one anonymous guess. A majority naming Jensen fires him on the spot. Otherwise play continues until one side has three resolutions.</p>
+   <h3>Name the CEO</h3><p>Once both sides have a resolution, everyone gets one anonymous guess. Pick someone other than yourself. A majority naming Jensen fires him on the spot. Otherwise play continues until one side has three resolutions.</p>
    <h3>At the table</h3><p>Choose a pawn or nameplate to nominate. Tap cards to play them. Drag the table to rotate, scroll or pinch to zoom and use the center camera control to reset. Open Vote history to review meetings or compare directors in the voting grid.</p>
    <p>Play solo against simulated directors or share one device. Keep it facing away from the group during private turns. The deck has five Fire cards and five Pay cards, plus one extra Pay card with five or six players.</p>
    <h3>Read the room</h3><p>In solo play, tap another pawn after the count to hear that director defend their vote. They can bluff. If a signed recommendation contradicts the claim, the chair lied. If the CFO switched, nobody else can verify what the chair offered.</p>
@@ -156,23 +157,36 @@ function intro(){
   hud.innerHTML=`<h1 class="visuallyhidden">Founder Killer</h1><div class="row"><button class="btn hot" data-act="solo"><svg viewBox="0 0 24 24"><path fill="currentColor" d="m6 4 14 8-14 8Z"/></svg>Play solo</button><button class="btn dark" data-act="local"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.3"/><path d="M2 20v-1a7 5 0 0 1 14 0v1M16 5q5 3 0 6M18 14q4 1 4 6"/></svg>Pass &amp; play</button></div><div class="sub">Hidden roles　 /　 5–10 seats　 /　 3D tabletop</div>`
   desk.home()
 }
+// The brass nameplates use capitals. Reject collisions there and in the
+// handoff prompt without changing how a player spells their name.
+function seatLabel(n){
+  return n.normalize('NFKC').replace(/\p{Default_Ignorable_Code_Point}/gu,'').replace(/\s+/gu,' ').trim().toUpperCase()
+}
 function setup(solo){
   lastMode=solo
-  const names=Array.from({length:baseCount},(_,i)=>`<label><span style="background:${['#d69838','#3a7991','#bc3320','#e8d8ac','#6653a8','#428660','#b54e79','#62707c','#df7e36','#80a1a5'][i]}"></span><input required autocomplete="off" maxlength="12" value="${xml(customNames[i])}" aria-label="Seat ${i+1}" ${solo&&i?'disabled':''}>${solo?(i?'CPU':'You'):'0'+(i+1)}</label>`).join('')
+  const customNames=solo?soloNames:sharedNames
+  const names=Array.from({length:baseCount},(_,i)=>`<label><span style="background:${['#d69838','#3a7991','#bc3320','#e8d8ac','#6653a8','#428660','#b54e79','#62707c','#df7e36','#80a1a5'][i]}"></span><input required autocomplete="off" maxlength="12" value="${xml(customNames[i])}" aria-label="Seat ${i+1}" ${solo&&i?'disabled':''}>${solo?(i?'CPU':'You'):String(i+1).padStart(2,'0')}</label>`).join('')
   popup(solo?'Solo table':'Pass & play',`<p>${solo?'Take the chair against '+(baseCount-1)+' simulated directors.':'Enter names in seating order. Pass one device for private ballots.'}</p>
     <div class="adjust">Directors <button class="tool" data-act="less" aria-label="Remove seat" ${baseCount<=5?'disabled':''}>−</button><b>${baseCount}</b><button class="tool" data-act="more" aria-label="Add seat" ${baseCount>=10?'disabled':''}>+</button></div>
     <form id="lineup"><div id="names">${names}</div><small role="alert"></small><button type="submit" class="btn hot">Deal roles ${next}</button></form>`)
   $('#lineup').onsubmit=e=>{
     e.preventDefault();saveNames()
     const roster=customNames.slice(0,baseCount)
-    if(roster.some(n=>!n)||new Set(roster.map(n=>n.toLowerCase())).size!==baseCount){
-      $('#lineup small').textContent='Give each person a different name.';return
+    const labels=roster.map(seatLabel)
+    const bad=labels.findIndex((n,i)=>!n||labels.indexOf(n)!==i)
+    if(bad!==-1){
+      $('#lineup small').textContent=labels[bad]
+        ? `Seats ${labels.indexOf(labels[bad])+1} and ${bad+1} need different names.`
+        : `Enter a visible name for seat ${bad+1}.`
+      $('#names').querySelectorAll('input')[solo?0:bad].select()
+      return
     }
     modal.close();start(solo,roster)
   }
 }
 function saveNames(){
-  document.querySelectorAll('#names input').forEach((a,i)=>customNames[i]=a.value.trim())
+  const customNames=lastMode?soloNames:sharedNames
+  document.querySelectorAll('#names input').forEach((a,i)=>customNames[i]=a.value.replace(/\p{Bidi_Control}/gu,'').trim())
 }
 function start(solo,roster){
   g=R.create(roster,solo)
@@ -189,7 +203,7 @@ function btn(key,title,fn,kind='hot'){
 function players(opts){
   return g.seats.map(i=>{
     const chair=i===g.chair,chief=i===g.nominee,you=g.solo&&i===0
-    let status=chair?'CHAIR':chief?'CFO':g.prev===i?'OUT THIS VOTE':'DIRECTOR'
+    let status=chair?'CHAIR':chief?'CFO':g.prev===i&&g.phase==='nominate'?'NOT FOR CFO':'DIRECTOR'
     let tone=chair?'#855322':chief?'#285260':'#253234'
     if(opts.end){
       status=R.titles[g.roles[i]].toUpperCase()
@@ -246,7 +260,7 @@ function transfer(i,label,callback){
   actions={};currentPlayer=i
   // No private face or 3D action exists on the handoff. Ignore a second
   // tap landing on the next button when someone closes their card.
-  render('transfer','Pass to '+name(i),label+' · Only '+name(i)+' should see the next move.',btn('private','I’m '+name(i),callback),{cards:[{key:'sleeve',draw:Type.sleeve,stamp:3,seat:i}]})
+  render('transfer','Pass to '+name(i),'Seat '+(i+1)+' · '+label+' · Keep the next move private.',btn('private','I’m '+name(i),callback),{cards:[{key:'sleeve',draw:Type.sleeve,stamp:3,seat:i}]})
   guardHandoff('private')
 }
 function guardHandoff(action){
