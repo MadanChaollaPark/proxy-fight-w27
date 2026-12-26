@@ -1,6 +1,6 @@
 // The three displays share the board's scene and camera. Nothing here reads
 // roles, ballots or the motion deck. All messages are fictional game props.
-function makeHQ({T,root,walls,group,mesh,box,slab,cylinder,texture,face,shadow,brass,cpu}){
+function makeHQ({T,root,walls,group,mesh,box,slab,cylinder,texture,face,shadow,brass}){
   const {print}=Print,pi=Math.PI,tau=pi*2
   const ink='#0b1c1c',walnut='#41251c',gold='#f2c481',ivory='#ffedc6'
   const targets=[],rotors=[],nightLights=[]
@@ -63,7 +63,7 @@ function makeHQ({T,root,walls,group,mesh,box,slab,cylinder,texture,face,shadow,b
   function wing(x,z,turn,id,width){
     const wall=group(walls,x,0,z,turn)
     const panel=picture(wall,0,6.8,0,width,14.2,'walnut',paneling)
-    if(cpu)panel.geometry=new T.PlaneGeometry(width,14.2,24,4)
+    panel.geometry=new T.PlaneGeometry(width,14.2,24,4)
     for(const y of [.32,1.02,12.13])box(wall,0,y,.09,width,.126,.224,brass)
     for(const s of [-1,1]){
       const lamp=group(wall,s*width*.25,3.55,.11)
@@ -151,7 +151,7 @@ function makeHQ({T,root,walls,group,mesh,box,slab,cylinder,texture,face,shadow,b
   }
   // Separate foreground towers give real parallax when inspecting a display.
   const sky=picture(root,0,7,-43,132,44,'bay',()=>bay(false))
-  if(cpu)sky.geometry=new T.PlaneGeometry(132,44,20,4)
+  sky.geometry=new T.PlaneGeometry(132,44,20,4)
   const city=group(root)
   function windows(){
     return print(200,540,'#1a2430',({fill,r})=>{

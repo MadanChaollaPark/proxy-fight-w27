@@ -2,7 +2,8 @@
 :root{--cream:#fff2d8;--gold:#ebba6d;--ember:#ff6036;--dark:#101b1b;--line:#f8e3b74d;--display:Anton,Impact,sans-serif;--mono:Plex,monospace;color-scheme:dark}
 *{box-sizing:border-box}
 body{margin:0;background:#192c27;color:var(--cream);font:17px/1.36 Space,Arial,sans-serif;-webkit-font-smoothing:antialiased;overflow:hidden}
-#world,#shade{position:fixed;inset:0;height:100%;width:100%}
+#world,#software-view,#shade{position:fixed;inset:0;height:100%;width:100%}
+#software-view{pointer-events:none}
 #world{display:block;cursor:grab;touch-action:none;outline:none}
 #world:focus-visible{outline:3px solid var(--gold);outline-offset:-4px}
 #world:active{cursor:grabbing!important}

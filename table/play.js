@@ -347,6 +347,7 @@ function leavePage(){
 }
 document.addEventListener('visibilitychange',()=>{if(document.hidden)leavePage()})
 window.addEventListener('pagehide',leavePage)
+$('#world').addEventListener('webglcontextlost',leavePage)
 function roleDesc(i){
   const v=R.view(g,i)
   if(v.role===2)return 'You’re Jensen. Stay hidden and pass three Pay motions. You don’t know the other Founders.'

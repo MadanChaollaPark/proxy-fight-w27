@@ -3,7 +3,8 @@ function makeTable(canvas,notify){
   const T=window.THREE,pi=Math.PI,tau=2*pi
   const opts={antialias:true,alpha:false,powerPreference:'high-performance'}
   const context=canvas.getContext('webgl2',opts)||canvas.getContext('webgl',opts)
-  const renderer=context?new T.WebGLRenderer({canvas,context,...opts}):softwareTable(canvas)
+  const primary=context?new T.WebGLRenderer({canvas,context,...opts}):softwareTable(canvas)
+  let renderer=primary,backup=null
   canvas.dataset.renderer=context?'WebGL':'Software 3D'
   renderer.setClearColor(0x12100e)
   renderer.shadowMap.enabled=true
@@ -199,7 +200,9 @@ function makeTable(canvas,notify){
   const sceneBase=group(scene),props=group(scene)
   const surface=group(sceneBase,0,-.21)
   const plank=face(surface,0,0,0,84,68,.1,'wood',Print.wood)
-  if(renderer.cpu)plank.geometry=new T.PlaneGeometry(84,68,36,30)
+  // Large surfaces need subdivisions when the camera crosses an edge in
+  // software 3D, including when we switch renderers in the middle of play.
+  plank.geometry=new T.PlaneGeometry(84,68,36,30)
   plank.material.map.wrapS=plank.material.map.wrapT=T.RepeatWrapping
   plank.material.map.repeat.set(4,4)
   // Crop the wood at the window sill without changing the grain under the board.
@@ -834,7 +837,10 @@ function makeTable(canvas,notify){
   function change(view){
     // A hidden tab may suspend animation frames. Cover the old canvas
     // synchronously until a complete replacement frame has been presented.
-    if(view.cover)canvas.style.visibility='hidden'
+    if(view.cover){
+      canvas.style.visibility='hidden'
+      if(backup)backup.style.visibility='hidden'
+    }
     live=view;focusKey=null;state.view='play';dynamic.visible=true;base.visible=false
     props.position.x=1.12
     const lastYaw=state.yaw
@@ -908,7 +914,8 @@ function makeTable(canvas,notify){
   }
   const state={view:'home',yaw:.035,tilt:.765,zoom:1,width:0,height:0}
   let w=0,h=0,frame=0,drag,hover=null,dynamic=group(scene),boardEdges=null
-  const reduce=renderer.cpu?{matches:true}:matchMedia('(prefers-reduced-motion: reduce)')
+  const motion=matchMedia('(prefers-reduced-motion: reduce)')
+  const reduce={get matches(){return renderer.cpu||motion.matches}}
   const v=new T.Vector3(),cursor=new T.Vector2(),ray=new T.Raycaster()
   // Keep the rendered pose separate from the destination. Grabbing the
   // board mid-move continues from the precise view underneath the pointer.
@@ -932,7 +939,7 @@ function makeTable(canvas,notify){
     sam:{x:6.76,y:1.58,angle:-.2,tilt:.221,width:6.48,height:7.48}
   }
   function furnish(){
-    hq??=makeHQ({T,root:gallery,walls,group,mesh,box,slab,cylinder,texture,face,shadow,brass,cpu:renderer.cpu})
+    hq??=makeHQ({T,root:gallery,walls,group,mesh,box,slab,cylinder,texture,face,shadow,brass})
   }
   function visit(id){
     if(id==='overview'&&w/h<.92)id='tower'
@@ -968,7 +975,7 @@ function makeTable(canvas,notify){
     const station=stations[state.hq]
     const night=!!hq?.night,late=night&&!station
     scene.userData.lampPosition=late?warm.position:null
-    if(renderer.cpu)lamp.glass.color.set(late?0x12eb91:0x08794c)
+    lamp.glass.color.set(renderer.cpu?(late?0x12eb91:0x08794c):0x006238)
     lamp.glass.emissive.set(late?0x00a65e:0x001a0d)
     lamp.opal.color.set(late?0xfff7d4:0xe6d1a2)
     if(station)warm.position.set(station.x-2.5,5.1,-8.8)
@@ -1098,9 +1105,15 @@ function makeTable(canvas,notify){
     const playing=animate(t),turning=state.hq&&hq.animate(t)
     renderer.render(scene,camera)
     if(canvas.style.visibility)canvas.style.visibility=''
+    if(backup?.style.visibility)backup.style.visibility=''
     if(playing||travel||flight||turning)invalidate()
   }
   function invalidate(){if(!frame)frame=requestAnimationFrame(draw)}
+  function sizeRenderer(){
+    renderer.shadowMap.needsUpdate=true
+    renderer.setPixelRatio(Math.min(1.8,window.devicePixelRatio||1,2030/w))
+    renderer.setSize(w,h,false)
+  }
   function resize(){
     const startTilt=menuTilt()
     w=canvas.clientWidth;h=canvas.clientHeight
@@ -1120,10 +1133,8 @@ function makeTable(canvas,notify){
     fan.scale.setScalar(mobile?.79:1)
     fan.position.set(mobile?-2.42:0,0,mobile?2.6:0)
     coins.position.set(mobile?-3.92:0,0,mobile?2.29:0)
-    renderer.shadowMap.needsUpdate=true
     camera.aspect=w/h;camera.updateProjectionMatrix()
-    renderer.setPixelRatio(Math.min(1.8,window.devicePixelRatio||1,2030/w))
-    renderer.setSize(w,h,false)
+    sizeRenderer()
     state.width=w;state.height=h
     if(live)gameBoard(live)
     measure()
@@ -1160,6 +1171,41 @@ function makeTable(canvas,notify){
   }
   window.addEventListener('blur',cancelGesture)
   window.addEventListener('pagehide',cancelGesture)
+  // Keep the same scene, camera and input canvas if the browser reclaims
+  // WebGL. A canvas can't change context type, so draw into a second layer
+  // until Three has restored its resources. No need to re-deal the turn.
+  if(context){
+    canvas.addEventListener('webglcontextlost',e=>{
+      e.preventDefault()
+      if(backup)return
+      // Detach the old WebGL texture handles while that context is lost.
+      // Keep the source canvases for software and the restored renderer.
+      // Otherwise releasing nameplates later also deletes obsolete handles.
+      for(const map of textures.values())map.dispose()
+      backup=document.createElement('canvas')
+      backup.id='software-view'
+      backup.setAttribute('aria-hidden','true')
+      canvas.after(backup)
+      canvas.style.opacity='0'
+      canvas.dataset.renderer='Software 3D'
+      renderer=softwareTable(backup)
+      sizeRenderer()
+      lighting()
+      cancelGesture()
+    })
+    canvas.addEventListener('webglcontextrestored',()=>{
+      if(!backup)return
+      backup.remove()
+      backup=null
+      renderer=primary
+      canvas.style.opacity=''
+      canvas.dataset.renderer='WebGL'
+      renderer.setClearColor(0x12100e)
+      sizeRenderer()
+      lighting()
+      invalidate()
+    })
+  }
   canvas.onpointerdown=e=>{
     if(flight||e.button!==0)return
     stopCamera()
@@ -1226,8 +1272,22 @@ function makeTable(canvas,notify){
     glide(420,{...pose,yaw:yaw+Math.atan2(Math.sin(pose.yaw-yaw),Math.cos(pose.yaw-yaw))})
   }
   function hit(o,action){o.userData.do=action;interactive.push(o);return o}
+  function clearRoster(){
+    dynamic.clear()
+    // Each director can generate several large prints. Their text depends
+    // on this roster, while the box art and generic pieces can be reused.
+    for(const [key,map] of textures){
+      if(!/^(seat|owner|ally|voteTitle):/.test(key))continue
+      const print='print'+key
+      cache.get(print)?.dispose()
+      cache.delete(print)
+      map.dispose()
+      textures.delete(key)
+    }
+  }
   function home(){
     countFrame=null
+    if(live)clearRoster()
     live=null;dealtAt=null;state.playing=false;hover=null;animations=[];started=performance.now();props.position.x=0
     base.position.set(0,0,0);base.rotation.set(0,0,0)
     state.view='home';base.visible=true;dynamic.visible=false;interactive.length=0
