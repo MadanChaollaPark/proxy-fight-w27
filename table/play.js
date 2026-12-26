@@ -1,0 +1,275 @@
+'use strict'
+const $=s=>document.querySelector(s),hud=$('#hud'),modal=$('#modal'),statusBar=$('#status')
+const R=Rules,fire='<b class="red">Fire</b>',pay='<b class="green">Pay</b>'
+const policy=i=>i?pay:fire
+const xml=s=>String(s).replace(/[<>&"']/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;',"'":'&#39;','"':'&quot;'}[c]))
+const icon=(path)=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`
+const book=icon('M5 3h14v18H5zM9 8h6M9 12h6M9 16h4')
+const next=icon('M4 12h16m-7-7 7 7-7 7')
+let desk,g,actions={},voice=false,ctx,activePhase='',currentPlayer=0,baseCount=5,customNames=R.names.slice(),lastMode=true
+const name=i=>xml(g.roster[i])
+function sound(seq){
+  if(!voice||!window.AudioContext)return
+  ctx??=new AudioContext()
+  if(ctx.state==='suspended')ctx.resume().catch(()=>{})
+  seq.forEach((hz,k)=>{
+    const t=ctx.currentTime+k*.093,osc=ctx.createOscillator(),amp=ctx.createGain()
+    osc.type='triangle';osc.frequency.value=hz
+    amp.gain.setValueAtTime(.001,t);amp.gain.exponentialRampToValueAtTime(.11,t+.004)
+    amp.gain.exponentialRampToValueAtTime(.0001,t+.26)
+    osc.connect(amp).connect(ctx.destination);osc.start(t);osc.stop(t+.275)
+  })
+}
+function audioIcon(){
+  const a=$('[data-act=audio]')
+  a.innerHTML=icon('M3 9h4l5-4v14l-5-4H3z'+(voice?'M16 8q4 4 0 8M19 5q7 7 0 14':'M16 10l5 5m0-5-5 5'))
+  a.setAttribute('aria-pressed',String(voice));a.title=voice?'Mute':'Enable sound'
+}
+function popup(title,content){
+  modal.innerHTML=`<div class="dialogTop"><h2 id="dialogtitle">${title}</h2><button class="tool" data-act="close" aria-label="Close">${icon('m6 6 12 12M18 6 6 18')}</button></div>${content}`
+  if(!modal.open)modal.showModal()
+}
+function rules(){
+  popup('How to play',`<p>Jensen has a seat on the board under a false name. Win three resolutions or expose him before his pay package goes through.</p>
+   <h3>Pick a side in secret</h3><p>The majority, the ${fire} faction called the Fascists, wants Jensen fired. The Founders and the hidden CEO want ${pay}. Founders know their allies. Jensen only knows his own role.</p>
+   <h3>Elect a finance chief</h3><p>The chair nominates a CFO. The last elected CFO must sit out the nomination. Everyone votes, including both candidates. More than half must vote Yes. Two rejections in a row put the top motion straight onto the board.</p>
+   <h3>Sign or switch</h3><p>The chair privately reads two motions, recommends one and announces what it says. They may lie. The CFO sees the announcement and the sealed backs. They can sign the recommendation or switch to the other motion. The unused motion stays secret.</p>
+   <h3>Name the CEO</h3><p>Once both sides have a resolution, everyone gets one anonymous guess. A majority naming Jensen fires him on the spot. Otherwise play continues until one side has three resolutions.</p>
+   <h3>At the table</h3><p>Choose a pawn or nameplate to nominate. Tap cards to play them. Drag the table to rotate, scroll or pinch to zoom and use the center camera control to reset. Check the book for public votes.</p>
+   <p>Play solo against simulated directors or share one device. Keep it facing away from the group during private turns. The deck has five Fire cards and five Pay cards, plus one extra Pay card with five or six players.</p>
+   <p class="fine">Founder Killer is fictional startup satire. Unaffiliated with YC or NVIDIA.</p><button class="btn hot" data-act="close">Back to table</button>`)
+}
+function log(){
+  popup('Board minutes',g.history.length?'<p class="fine">✓ Yes &nbsp; × No</p>'+g.history.map((r,k)=>{
+    if(r.kind==='election')return `<section class="entry"><h3>${name(r.chair)} nominated ${name(r.nominee)} · ${r.pass?'Passed':'Rejected'}</h3><p>${r.votes.map((v,j)=>name(j)+' '+(v?'✓':'×')).join('　')}</p></section>`
+    if(r.kind==='inquiry')return `<section class="entry"><h3>CEO inquiry</h3><p>${r.pick===-1?'No majority.':name(r.pick)+(r.success?' was the CEO.':' was cleared.')}</p></section>`
+    return `<section class="entry"><h3>Resolution · ${policy(r.policy)}</h3><p>${r.slot===null?'Automatic draw after two rejected candidates.':name(r.chair)+' claimed '+policy(r.claim)+'. '+name(r.nominee)+(r.slot?' switched folders.':' signed the recommendation.')}</p></section>`
+  }).join(''):'<p>The board hasn’t held a vote yet.</p>')
+}
+function intro(){
+  actions={};g=null;activePhase='menu'
+  document.body.className='menu';delete document.body.dataset.step
+  statusBar.hidden=true;$('[data-act=log]').hidden=true
+  hud.innerHTML=`<h1 class="visuallyhidden">Founder Killer</h1><div class="row"><button class="btn hot" data-act="solo"><svg viewBox="0 0 24 24"><path fill="currentColor" d="m6 4 14 8-14 8Z"/></svg>Play solo</button><button class="btn dark" data-act="local"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.3"/><path d="M2 20v-1a7 5 0 0 1 14 0v1M16 5q5 3 0 6M18 14q4 1 4 6"/></svg>Pass &amp; play</button></div><div class="sub">Hidden roles　 /　 5–10 seats　 /　 3D tabletop</div>`
+  desk.home()
+}
+function setup(solo){
+  lastMode=solo
+  const names=Array.from({length:baseCount},(_,i)=>`<label><span style="background:${['#d69838','#3a7991','#bc3320','#e8d8ac','#6653a8','#428660','#b54e79','#62707c','#df7e36','#80a1a5'][i]}"></span><input required autocomplete="off" maxlength="12" value="${xml(customNames[i])}" aria-label="Seat ${i+1}" ${solo&&i?'disabled':''}>${solo?(i?'CPU':'You'):'0'+(i+1)}</label>`).join('')
+  popup(solo?'Solo table':'Pass & play',`<p>${solo?'Take the chair against '+(baseCount-1)+' simulated directors.':'Enter names in seating order. Pass one device for private ballots.'}</p>
+    <div class="adjust">Directors <button class="tool" data-act="less" aria-label="Remove seat" ${baseCount<=5?'disabled':''}>−</button><b>${baseCount}</b><button class="tool" data-act="more" aria-label="Add seat" ${baseCount>=10?'disabled':''}>+</button></div>
+    <form id="lineup"><div id="names">${names}</div><small role="alert"></small><button type="submit" class="btn hot">Deal roles ${next}</button></form>`)
+  $('#lineup').onsubmit=e=>{
+    e.preventDefault();saveNames()
+    const roster=customNames.slice(0,baseCount)
+    if(roster.some(n=>!n)||new Set(roster.map(n=>n.toLowerCase())).size!==baseCount){
+      $('#lineup small').textContent='Give each person a different name.';return
+    }
+    modal.close();start(solo,roster)
+  }
+}
+function saveNames(){
+  document.querySelectorAll('#names input').forEach((a,i)=>customNames[i]=a.value.trim())
+}
+function start(solo,roster){
+  g=R.create(roster,solo)
+  currentPlayer=0
+  document.body.className='playing'
+  statusBar.hidden=false;$('[data-act=log]').hidden=false
+  sound([261,329,392])
+  if(solo)showRole(0);else transfer(0,'Role card',()=>showRole(0))
+}
+function btn(key,title,fn,kind='hot'){
+  actions[key]=fn
+  return `<button data-act="${key}" class="btn ${kind}">${title}</button>`
+}
+function players(opts){
+  return g.seats.map(i=>{
+    const chair=i===g.chair,chief=i===g.nominee,you=g.solo&&i===0
+    let status=chair?'CHAIR':chief?'CFO':g.prev===i?'OUT THIS VOTE':'DIRECTOR'
+    let tone=chair?'#855322':chief?'#285260':'#253234'
+    if(opts.end){
+      status=R.titles[g.roles[i]].toUpperCase()
+      tone=g.roles[i]===0?'#ad341f':'#115d4e'
+    }else if(opts.count){
+      status=g.votes[i]?'YES':'NO';tone=g.votes[i]?'#126051':'#ae3420'
+    }else if(opts.suspects){
+      status=opts.suspects[i]+' VOTE'+(opts.suspects[i]===1?'':'S')
+    }else if(opts.selected===i){status='SELECTED';tone='#95411c'}
+    else if(opts.available?.includes(i)){status=opts.hunt?'SUSPECT':'NOMINATE';tone='#25564c'}
+    if(you)status='YOU · '+status
+    return {name:g.roster[i],tone,status,mark:!opts.end&&chair,selected:opts.selected===i,
+      choice:opts.available?.includes(i)?'pick'+i:null,voted:opts.count?g.votes[i]:null}
+  })
+}
+// All inputs are mirrored in the DOM. Canvas targets and keyboard actions share callbacks.
+function render(id,title,desc,controls,opts={}){
+  document.body.dataset.step=id
+  activePhase=id
+  const list=players(opts)
+  const rounds=1+g.history.filter(h=>h.kind==='election').length-(['rollcall','recommend','review','signed','inquiry','finding','end'].includes(g.phase)?1:0)
+  const top=g.solo?`<button data-act="mine" aria-label="My role">${xml(g.roster[0])} · ${R.titles[g.roles[0]]}</button>`:`<span>Table of ${list.length}</span>`
+  statusBar.innerHTML=`${top}<i></i><span>Meeting ${rounds}</span><i></i><span>${g.failed}/2 blocked</span>`
+  hud.innerHTML=`<div class="cue"><h2 tabindex="-1">${title}</h2><p>${desc}</p></div><div class="row">${controls}</div>`
+  const h=hud.querySelector('h2');h.focus({preventScroll:true})
+  desk.change({players:list,cards:opts.cards,land:opts.land,score:[...g.score],left:g.deck.length})
+}
+function sealed(action){return {key:'sealed',draw:()=>Print.card('','hidden'),action}}
+function transfer(i,label,callback){
+  actions={};currentPlayer=i
+  render('transfer','Pass to '+name(i),label+' · Only '+name(i)+' should see the next move.',btn('private','I’m '+name(i),callback),{cards:[sealed('private')]})
+}
+function roleDesc(i){
+  const v=R.view(g,i)
+  if(v.role===2)return 'You’re Jensen. Keep your identity hidden and sign three Pay motions.'
+  if(v.role===0)return 'Find the CEO or sign three Fire motions. The other Fascists are hidden.'
+  const peers=v.allies.map(j=>name(j)+(g.roles[j]===2?' (CEO)':'')).join(', ')
+  return 'Protect Jensen and sign three Pay motions. Allies: '+peers+'.'
+}
+function showRole(i){
+  actions={};currentPlayer=i
+  const role=g.roles[i]
+  const ok=()=>{
+    if(!g.solo&&i+1<g.seats.length)transfer(i+1,'Role card',()=>showRole(i+1))
+    else if(g.solo)nominate()
+    else {actions={};render('start','Roles dealt','Bring everyone back to the table.',btn('continue','Start meeting',nominate))}
+  }
+  render('role',name(i)+' · '+R.titles[role],roleDesc(i),btn('ready',g.solo?'Take your seat':'Hide my role',ok),{cards:[{key:'role'+role,draw:()=>Type.role(role),flip:true,action:'ready'}]})
+}
+function bot(i){return R.bot(R.view(g,i))}
+function nominate(selected=null){
+  actions={}
+  if(g.solo&&g.chair!==0){R.nominate(g,bot(g.chair).nominate());return election()}
+  const chair=g.solo?'You’re chair':name(g.chair)+' is chair'
+  const options=R.eligible(g)
+  const keys=options.map(i=>btn('pick'+i,name(i),()=>nominate(i),'seatKey')).join('')
+  const call=selected===null?'':btn('nominate','Nominate '+name(selected),()=>{R.nominate(g,selected);election()})
+  render('nominate',chair+' · Pick a CFO',selected===null?'Choose a pawn to propose a finance chief. The board will vote on your pick.':'Choose another pawn or put this nomination to a vote.',
+    `<div class="keys">${keys}</div>${call}`,{available:options,selected})
+}
+function election(){
+  actions={}
+  const prompt=name(g.chair)+' nominates '+name(g.nominee)
+  if(g.solo)return vote(0)
+  render('election',prompt,'Discuss the choice. A majority must approve the CFO.',btn('continue','Start voting',()=>transfer(0,'Election',()=>vote(0))))
+}
+function vote(i){
+  actions={};currentPlayer=i
+  const controls=btn('yes','Vote yes',()=>cast(true),'mint')+btn('no','Vote no',()=>cast(false),'hot')
+  const cards=[true,false].map(v=>({key:'vote'+v,draw:()=>Type.ballot(v),action:v?'yes':'no'}))
+  render('vote','Approve '+name(g.nominee)+' as CFO?',name(g.chair)+' is chair. '+(g.solo?'':'Private vote for '+name(i)+'. ')+(g.failed?'Another rejection triggers a blind draw.':'A tie rejects the nomination.'),controls,{cards})
+}
+function cast(v){
+  R.cast(g,v)
+  if(g.solo)while(g.phase==='vote')R.cast(g,bot(g.votes.length).vote())
+  if(g.phase==='vote')return transfer(g.votes.length,'Election',()=>vote(g.votes.length))
+  if(!g.solo){
+    actions={};render('public','Ballots sealed','Place the device where everyone can see it.',btn('show','Count votes',rollcall))
+  }else rollcall()
+}
+function rollcall(){
+  actions={}
+  const yes=g.votes.filter(Boolean).length,passed=g.history.at(-1).pass
+  const msg=passed?'The chair reads two motions privately.':g.failed===2?'Two rejections. The deck decides the motion.':'The chair passes clockwise. One more rejection forces a blind draw.'
+  const proceed=()=>{
+    R.open(g)
+    if(g.phase==='nominate')return nominate()
+    if(g.phase==='signed')return result()
+    if(!g.solo)return transfer(g.chair,'Private documents',()=>offer())
+    if(g.chair===0)return offer()
+    R.recommend(g,...bot(g.chair).offer());announcement()
+  }
+  render('rollcall',(passed?'Elected':'Rejected')+' · '+yes+' to '+(g.seats.length-yes),msg,btn('continue',passed?'Open the meeting':g.failed===2?'Draw a motion':'Next chair',proceed),{count:true})
+}
+function offer(){
+  actions={}
+  const cards=g.pair.map((v,i)=>({key:'policy'+v,draw:()=>Print.card(v?'PAY':'FIRE',v?'pay':'fire','MOTION  /  '+(v?'02':'01')),action:'take'+i,flip:true}))
+  const controls=g.pair.map((v,i)=>btn('take'+i,'Offer '+(v?'Pay':'Fire')+(g.pair[0]===g.pair[1]?(i?' B':' A'):''),()=>claim(i),v?'mint':'hot')).join('')
+  render('offer',name(g.chair)+' · Choose a motion','Only you see both cards. The CFO can accept your pick or switch to the other.',controls,{cards})
+}
+function claim(slot){
+  actions={}
+  const submit=v=>{R.recommend(g,slot,v);announcement()}
+  const v=g.pair[slot]
+  render('claim','What will you tell the board?','Your pick is '+policy(v)+'. You can tell the truth or bluff. The CFO only hears your claim.',
+    btn('claim0','Claim Fire',()=>submit(0))+btn('claim1','Claim Pay',()=>submit(1),'mint')+btn('back','Reselect',offer,'dark'),
+    {cards:[{key:'policy'+v,draw:()=>Print.card(v?'PAY':'FIRE',v?'pay':'fire','MOTION  /  '+(v?'02':'01'))}]})
+}
+function announcement(){
+  actions={}
+  if(g.solo&&g.nominee===0)return review()
+  const decide=()=>{if(g.solo){R.review(g,bot(g.nominee).decide());result()}else transfer(g.nominee,'CFO signature',review)}
+  render('claimPublic',name(g.chair)+' claims '+policy(g.claim),'The cards are sealed. '+name(g.nominee)+' must sign the pick or switch to the other motion.',btn('continue',g.solo?'See CFO decision':'Pass to CFO',decide),{cards:[sealed(),sealed()]})
+}
+function review(){
+  actions={}
+  const choose=v=>{R.review(g,v);result()}
+  const cards=[0,1].map(j=>({key:'folder'+j,draw:()=>Type.folder(j),action:'sign'+j}))
+  render('review',name(g.chair)+' claims '+policy(g.claim),name(g.nominee)+', sign the chair’s recommendation or switch to the other sealed card.',btn('sign0','Sign it',()=>choose(0),'cream')+btn('sign1','Switch',()=>choose(1)),{cards})
+}
+function result(){
+  actions={}
+  const r=g.history.at(-1)
+  const phrase=r.slot===null?'The board deadlocked. A motion was drawn blind.':name(r.chair)+' claimed '+policy(r.claim)+'. '+name(r.nominee)+(r.slot?' switched to the other motion.':' signed the recommendation.')
+  sound(r.policy?[246,329,493]:[330,247,165])
+  render('signed',policy(r.policy)+' motion signed',phrase,btn('continue',g.finish?'Reveal roles':!g.checked&&g.score.every(Boolean)?'Open CEO inquiry':'Next chair',advance),{land:r.policy})
+}
+function advance(){
+  R.next(g)
+  if(g.phase==='end')return finish()
+  if(g.phase==='nominate')return nominate()
+  actions={}
+  render('inquiry','Who is the hidden CEO?','One chance. A majority naming Jensen fires him immediately. Otherwise the meetings continue.',btn('continue','Name a suspect',()=>g.solo?guess(0):transfer(0,'CEO inquiry',()=>guess(0))))
+}
+function guess(i,chosen=null){
+  actions={};currentPlayer=i
+  const opts=g.seats.filter(j=>i!==j)
+  const picks=opts.map(j=>btn('pick'+j,name(j),()=>guess(i,j),'seatKey')).join('')
+  const controls=chosen===null?'':btn('suspect','Name '+name(chosen),()=>{
+    R.accuse(g,chosen)
+    if(g.solo)while(g.phase==='inquiry')R.accuse(g,bot(g.votes.length).accuse())
+    if(g.phase==='inquiry')return transfer(g.votes.length,'CEO inquiry',()=>guess(g.votes.length))
+    finding()
+  })
+  render('guess',name(i)+' · Name the CEO','Choose a suspect’s pawn. Only the totals will become public.',`<div class="keys">${picks}</div>${controls}`,{available:opts,hunt:true,selected:chosen})
+}
+function finding(){
+  actions={}
+  const r=g.history.at(-1)
+  render('finding',r.success?'CEO exposed':r.pick===-1?'No majority':name(r.pick)+' is cleared',r.success?name(r.pick)+' was Jensen. The board fires him immediately.':'The inquiry is closed. Three matching resolutions decide the game.',btn('continue',r.success?'Reveal roles':'Next chair',advance),{suspects:r.counts})
+}
+function finish(){
+  actions={}
+  const victory=(g.roles[0]>0)===Boolean(g.winner)
+  const ceo=g.roles.indexOf(2)
+  const summary=(g.solo?(victory?'You won. ':'You lost. '):'')+name(ceo)+' was Jensen. '+(g.winner?'The Founders secure $50B.':'The Fascists take the board.')
+  render('end',g.winner?'Pay package approved':'Jensen fired',summary,btn('again','Play again',()=>start(g.solo,g.roster))+btn('menu','Main menu',intro,'dark'),{end:true})
+  sound(victory?[262,330,392,523]:[294,246,196])
+}
+function act(a){
+  if(!desk)return
+  if(a==='plus'||a==='minus')return desk.zoom(a==='plus'?.87:1.15)
+  if(a==='reset')return desk.reset()
+  if(a==='audio'){voice=!voice;audioIcon();sound([293,392]);return}
+  if(a==='close')return modal.close()
+  if(a==='rules')return rules()
+  if(a==='log'&&g)return log()
+  if(a==='mine'&&g?.solo)return popup('Your role · '+R.titles[g.roles[0]],'<p>'+roleDesc(0)+'</p>')
+  if(a==='home')return !g||activePhase==='end'?intro():popup('Leave this table?','<p>This ends the match and clears all secret roles.</p><div class="row"><button data-act="close" class="btn hot">Stay</button><button data-act="quit" class="btn dark">Leave</button></div>')
+  if(a==='quit'){modal.close();return intro()}
+  if(a==='more'||a==='less'){saveNames();baseCount=Math.min(10,Math.max(5,baseCount+(a==='more'?1:-1)));return setup(lastMode)}
+  sound([290])
+  if(a==='solo'||a==='local')return setup(a==='solo')
+  actions[a]?.()
+}
+document.addEventListener('click',e=>{const a=e.target.closest('[data-act]');if(a&&a.isConnected&&!a.disabled)act(a.dataset.act)})
+window.addEventListener('keydown',e=>{
+  if(modal.open||e.ctrlKey||e.metaKey||e.altKey)return
+  if(e.key==='0')desk?.reset()
+  if(e.key.startsWith('Arrow')){e.preventDefault();desk?.nudge(e.key)}
+  if(e.key==='+'||e.key==='=')desk?.zoom(.89)
+  if(e.key==='-')desk?.zoom(1.12)
+  if(/^[1-9]$/.test(e.key))actions['pick'+(Number(e.key)-1)]?.()
+})
+audioIcon();$('[data-act=log]').innerHTML=book
+Promise.all(['Anton','Plex','Space'].map(f=>document.fonts.load('32px '+f))).catch(()=>{}).then(()=>{desk=makeTable($('#world'),act);intro()})
