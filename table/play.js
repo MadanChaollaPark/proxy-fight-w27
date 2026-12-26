@@ -63,7 +63,8 @@ function rules(){
    <p>Play solo against simulated directors or share one device. Keep it facing away from the group during private turns. The deck has five Fire cards and five Pay cards, plus one extra Pay card with five or six players.</p>
    <h3>Read the room</h3><p>In solo play, tap another pawn after the count to hear that director defend their vote. They can bluff. If a signed recommendation contradicts the claim, the chair lied. If the CFO switched, nobody else can verify what the chair offered.</p>
    <h3>Private roles</h3><p>Pawn colors identify seats. Your card and seal show your allegiance. Founders can match the smaller pawns in their folio to the CEO and other allies. Use My role to check your card in solo play or on your private turn. Hide it before handing over a shared device. Everyone’s seals appear together at the end.</p>
-   <h3>Explore HQ</h3><p>Use the compass or press E to visit the exhibits. Pick one and tap it again to try it. Keys 1–3 move between exhibits. Escape returns to the same turn. A shared device will ask the current player to reopen a private turn.</p>
+   <h3>Explore HQ</h3><p>Use the compass or press E to visit the exhibits. From the main menu you can also orbit the box and tap a framed sign. Pick an exhibit and tap it again to try it. Light up the city at HQ Tower to play by lamplight.</p>
+   <p>Keys 1–3 move between exhibits. Escape returns to the same turn. A shared device will ask the current player to reopen a private turn.</p>
    <p class="fine">Founder Killer is fictional startup satire. Unaffiliated with YC or NVIDIA.</p><button class="btn hot" data-act="close">Back to table</button>`)
   soundControls()
 }

@@ -211,7 +211,8 @@ function makeTable(canvas,notify){
   slab(surface,0,.015,0,19.32,.16,12.92,1.21,'#102720',.05)
   slab(surface,0,.146,0,19.22,.063,12.82,1.17,'#224337',.022)
   face(surface,0,.21,0,19.18,12.78,1.16,'mat',Print.mat)
-  scene.add(new T.HemisphereLight(0xe6edff,0x8f735a,.89))
+  const ambient=new T.HemisphereLight(0xe6edff,0x8f735a,.89)
+  scene.add(ambient)
   const key=new T.DirectionalLight(0xffefd9,2.48)
   key.position.set(-8.2,10,-4.5);scene.add(key,key.target)
   key.castShadow=true
@@ -330,9 +331,14 @@ function makeTable(canvas,notify){
   function stack(parent,x,z,w,d,qty=12,angle=.1,type='hidden'){
     const g=group(parent,x,.005,z,angle)
     shadow(g,.057,.09,w*1.034,d*1.054,.69,.075)
-    slab(g,0,.008,0,w,.046*qty,d,.07,'#cfb899',.014)
-    for(let j=1;j<qty;j+=2)slab(g,0,j*.046,0,w+.009,.021,d+.009,.07,'#f9edd1').castShadow=false
-    card(g,0,.046*qty+.012,0,w,d,-.027,{key:'deck'+type,draw:()=>Print.card(' ',type)},null,.044,false)
+    // Count the visible top card too. Slight irregularities in the cut and
+    // alignment separate the paper edges when seen at a grazing angle.
+    for(let j=0;j<qty-1;j++){
+      const leaf=slab(g,.017*Math.sin(j*3.7),.006+j*.046,.012*Math.cos(j*2.6),w,.046,d,.071,j%3?'#f4dfb8':'#e7cd96',.009)
+      leaf.rotation.y=.016*Math.sin(j*2.3)
+      leaf.castShadow=j===0||j===qty-2
+    }
+    card(g,0,.046*(qty-1)+.006,0,w,d,-.048,{key:'deck'+type,draw:()=>Print.card(' ',type)},null,.044,false)
     return g
   }
   function coffee(parent,x,z){
@@ -357,6 +363,40 @@ function makeTable(canvas,notify){
     lathe(p,0,1.21,0,[[.112,0],[.074,.43],[.021,.692],[0,.74]],brass,'nib')
     box(p,0,-1.28,.112,.055,.99,.062,brass)
   }
+  function bankersLamp(){
+    const stand=group(scene,-8.72,0,-5.03,.33)
+    shadow(stand,.09,.08,1.89,1.87,.68,.5)
+    shadow(stand,0,0,1.52,1.52,.95,.5,.009)
+    lathe(stand,0,0,0,[[0,.009],[.704,.009],[.766,.046],[.766,.106],[.724,.142],[.694,.16],[.688,.206],[.642,.24],[.445,.286],[.349,.344],[.25,.461],[.176,.488],[.147,.618],[.117,.654],[.115,1.37],[.189,1.426],[.185,1.522],[.124,1.59],[0,1.622]],brass,'lamp-stem')
+    lathe(stand,0,0,0,[[.755,.094],[.77,.103],[.77,.134],[.694,.16],[.694,.18]],'*#0d3026','lamp-base')
+    const glass=new T.MeshPhongMaterial({color:0x006238,specular:0x26482f,shininess:72,envMap:env,combine:T.AddOperation,reflectivity:.14})
+    const opal=new T.MeshBasicMaterial({color:0xffdda5})
+    const shade=group(stand,0,2.51,0)
+    shade.rotation.x=-.32
+    // The glass is arched along the length of the bulb. The open edge
+    // faces slightly forward so the opal liner is visible from the box.
+    const arch=new T.Shape()
+    arch.moveTo(-.315,-.603)
+    arch.bezierCurveTo(.331,-.592,.593,-.43,.593,0)
+    arch.bezierCurveTo(.593,.43,.331,.592,-.315,.603)
+    arch.closePath()
+    const hood=new T.ExtrudeGeometry(arch,{depth:2.208,bevelThickness:.11,bevelSize:.067,bevelSegments:6,curveSegments:40})
+    hood.translate(0,0,-1.104)
+    hood.rotateZ(pi/2);hood.rotateY(pi/2)
+    mesh(shade,hood,glass)
+    slab(shade,0,-.42,0,2.413,.054,1.309,.122,brass,.015)
+    slab(shade,0,-.46,0,2.35,.057,1.25,.108,opal,.023)
+    for(const side of [-1,1]){
+      const arm=new T.CatmullRomCurve3([[0,1.46],[.56,1.57],[1.17,1.82],[1.366,2.16],[1.366,2.51]].map(([x,y])=>new T.Vector3(x*side,y,0)))
+      mesh(stand,new T.TubeGeometry(arm,18,.061,10),brass)
+      cylinder(stand,side*1.33,2.51,0,.135,.29,brass,24).rotation.z=pi/2
+      cylinder(stand,side*1.491,2.51,0,.084,.045,'*#214539',24).rotation.z=pi/2
+    }
+    cylinder(stand,.91,1.642,.28,.017,1.06,brass,8)
+    lathe(stand,.91,.943,.28,[[0,0],[.065,.034],[.076,.096],[.042,.162],[.031,.181],[0,.186]],brass,'lamp-pull')
+    return {glass,opal}
+  }
+  const lamp=bankersLamp()
   function decor(){
     const papers=group(props,8.88,0,.42,-.23)
     shadow(papers,.12,.14,4.74,6.35,.74)
@@ -382,12 +422,34 @@ function makeTable(canvas,notify){
     slab(g,0,.177,0,6.154,.044,7.324,.106,brass,.01)
     slab(g,0,.31,0,6.245,1.059,7.425,.106,'#0a1b1e',.045)
     face(g,0,1.37,0,6.182,7.366,.071,'cover',Print.cover)
+    // Folded brass shoes wrap over the rim, with a headed pin at each
+    // corner of the printed rule. Reuse one casting on all four corners.
+    const corner=new T.Shape()
+    corner.moveTo(.32,0);corner.lineTo(.098,0)
+    corner.quadraticCurveTo(0,0,0,.098)
+    corner.lineTo(0,.32);corner.lineTo(.052,.32)
+    corner.lineTo(.052,.235);corner.lineTo(.235,.052)
+    corner.lineTo(.32,.052);corner.closePath()
+    const shoe=new T.ExtrudeGeometry(corner,{depth:.041,bevelSegments:2,bevelThickness:.009,bevelSize:.009,curveSegments:5})
+    shoe.rotateX(-pi/2)
+    for(const [x,z,turn] of [[-1,1,0],[1,1,1],[1,-1,2],[-1,-1,3]]){
+      const cap=group(g,x*3.125,1.345,z*3.715,turn*pi/2)
+      mesh(cap,shoe,brass)
+      for(const side of [0,1]){
+        const flap=slab(cap,side?.008:.17,-.162,side?-.17:-.008,side?.038:.297,.19,side?.297:.038,.014,brass,.008)
+        flap.castShadow=false
+      }
+      cylinder(cap,.104,.053,-.104,.039,.021,brass,18)
+    }
     const spine=face(g,0,.819,3.714,6.14,.938,.018,'spine',()=>Print.print(1092,168,'#14262b',({text,box,flame})=>{
       box(8,8,1076,152,'#d4914c',2)
       text('FOUNDER',519,87,99,'#f9e7bf','Anton','right',480)
       text('KILLER',538,87,99,'#fd552e','Anton','left',403)
       flame(103,82,85,'#fd552e','#14262b');text('W27',986,87,44,'#dfb780')
     }));spine.rotation.x=0
+    spine.material.emissiveMap=spine.material.map
+    spine.material.emissive.set(0xffebcc)
+    spine.material.emissiveIntensity=.22
     // Printed edges stay upright from any seat as the box is orbited.
     for(const [x,z,heading] of [[0,-3.714,pi],[3.124,0,pi/2],[-3.124,0,-pi/2]]){
       const edge=spine.clone()
@@ -851,12 +913,18 @@ function makeTable(canvas,notify){
   // Keep the rendered pose separate from the destination. Grabbing the
   // board mid-move continues from the precise view underneath the pointer.
   const pose={yaw:state.yaw,tilt:state.tilt,zoom:1}
-  const gallery=group(scene)
-  gallery.visible=false
+  const gallery=group(scene),walls=group(scene)
+  gallery.visible=walls.visible=false
+  // Test the shelf and each wall against the lens. A fixed tilt cutoff
+  // pops the skyline out of view during the first upward drag on a phone.
+  const lens=new T.Frustum(),projection=new T.Matrix4()
+  const bounds3D=(x,z,right,front)=>new T.Box3(new T.Vector3(x,-.31,z),new T.Vector3(right,14,front))
+  const exhibits=bounds3D(-22,-18.5,22,-10)
+  const surround=[bounds3D(-22.1,-18.1,-21.3,22.1),bounds3D(21.3,-18.1,22.1,22.1),bounds3D(-22.1,21.3,22.1,22.1)]
   let hq=null,flight=null,tablePose=null
-  // Wide displays can show the skyline and the box together. Portrait
-  // starts overhead so both motion cards and the title fit at full size.
-  const menuTilt=()=>w/h>=1.3?.275:.765
+  // Keep the model tower beyond the box in portrait, and leave enough
+  // elevation to read both motion cards over the front lip of the lid.
+  const menuTilt=()=>w/h>=1.3?.275:w/h<.8?.48:.539
   const stations={
     overview:{x:0,y:1.84,angle:.024,tilt:.14,width:22.2,height:11.64},
     jensen:{x:-6.76,y:1.45,angle:.27,tilt:.211,width:6.97,height:7.19},
@@ -864,7 +932,7 @@ function makeTable(canvas,notify){
     sam:{x:6.76,y:1.58,angle:-.2,tilt:.221,width:6.48,height:7.48}
   }
   function furnish(){
-    hq??=makeHQ({T,root:gallery,group,mesh,box,slab,cylinder,texture,face,shadow,brass,cpu:renderer.cpu})
+    hq??=makeHQ({T,root:gallery,walls,group,mesh,box,slab,cylinder,texture,face,shadow,brass,cpu:renderer.cpu})
   }
   function visit(id){
     if(id==='overview'&&w/h<.92)id='tower'
@@ -876,6 +944,7 @@ function makeTable(canvas,notify){
       start:performance.now(),duration:state.hq&&id?630:885
     }
     state.hq=id
+    lighting()
     key.target.position.z=id?-13:0
     key.position.z=key.target.position.z-4.5
     renderer.shadowMap.needsUpdate=true
@@ -889,8 +958,31 @@ function makeTable(canvas,notify){
   function operate(){
     if(!state.hq)return
     const sound=hq.interact(state.hq,reduce.matches)
+    lighting()
     invalidate()
     return sound
+  }
+  // Keep the tower's switch in effect on returning to the table. Reuse
+  // the gallery spotlight for the lamp, with a cool fill from the windows.
+  function lighting(){
+    const station=stations[state.hq]
+    const night=!!hq?.night,late=night&&!station
+    scene.userData.lampPosition=late?warm.position:null
+    if(renderer.cpu)lamp.glass.color.set(late?0x12eb91:0x08794c)
+    lamp.glass.emissive.set(late?0x00a65e:0x001a0d)
+    lamp.opal.color.set(late?0xfff7d4:0xe6d1a2)
+    if(station)warm.position.set(station.x-2.5,5.1,-8.8)
+    else if(late)warm.position.set(-7.86,2.07,-4.28)
+    else warm.position.set(-4.5,5.1,-3)
+    warm.color.set(late?0xffb358:0xffc680)
+    warm.intensity=station?(night?17:34):late?32:17
+    ambient.intensity=late?.79:.89
+    key.intensity=night?(station?1.25:1.59):2.48
+    key.color.set(late?0x9ac1ff:0xffefd9)
+    fill.color.set(late?0xc6d9ff:0xc5ddfa)
+    fill.intensity=late?.79:.49
+    rim.intensity=night?1.24:.71
+    rim.color.set(night?0x83b6ff:0xffc482)
   }
   function bounds(){
     if(state.hq==='overview')return [-.41,.41,.045,.39]
@@ -917,7 +1009,7 @@ function makeTable(canvas,notify){
   const status=document.querySelector('#status'),hud=document.querySelector('#hud')
   let headroom=0,footroom=0
   function measure(){
-    if(!live||state.hq)return
+    if(state.hq)return
     headroom=status.getBoundingClientRect().bottom+6
     footroom=h-hud.getBoundingClientRect().top+7
     invalidate()
@@ -937,6 +1029,17 @@ function makeTable(canvas,notify){
     const low=project(front)-bottom,high=project(back)-top
     return [room,low>high?(low+high)/2:T.MathUtils.clamp(0,low,high)]
   }
+  function coverOffset(room,narrow){
+    // Project the nearest edge of the loose coin or motion card in the
+    // resting pose. Move the lens up just enough to clear the play buttons.
+    // User orbit and zoom remain independent of this framing correction.
+    if(!footroom)return 0
+    const a=menuTilt()+portraitTilt(),s=Math.sin(a),c=Math.cos(a)
+    const peek=1-T.MathUtils.smootherstep(a,.265,.615)
+    const z=narrow?5.65:3.27+peek*(h<600?.49:.96),y=(narrow?1.2:.55)+peek
+    const front=.5+(z*s+y*c)/(room-(z*c-y*s)*2*Math.tan(17.5*pi/180))
+    return Math.max(0,h*(front-1)+footroom+5)
+  }
   function updateCamera(t){
     const f=travel&&!reduce.matches?Math.pow(T.MathUtils.clamp(1-(t-travel.start)/travel.duration,0,1),3):0
     if(!f)travel=null
@@ -951,16 +1054,17 @@ function makeTable(canvas,notify){
     const normalHeight=boardPhone?Math.max(8.85/(w/h),count>6?17.4:13.49):Math.max(11.54,15.8/(w/h))
     const baseHeight=live?.cards?.[0]?.seat!=null?normalHeight:Math.max(normalHeight,safeHeight)
     const station=stations[state.hq]
-    const [playHeight,offset]=home||station?[baseHeight,0]:fitTable(baseHeight,boardPhone)
+    const [playHeight,lift]=home||station?[baseHeight,0]:fitTable(baseHeight,boardPhone)
     const a=station?pose.tilt:Math.min(1.545,pose.tilt+portraitTilt())
     const peek=home&&!station?1-T.MathUtils.smootherstep(a,.265,.615):0
     const room=station?Math.max(station.height*(h<600&&w>h?1.23:1),station.width/(w/h)):
-      home?(narrow?Math.max(13.3,8.2/(w/h)):Math.max(10.1,(15.9+2.2*peek)/(w/h))):playHeight
+      home?(narrow?Math.max(14.5,8.48/(w/h)):Math.max(10.55,(15.9+2.2*peek)/(w/h))):playHeight
+    const offset=home&&!station?coverOffset(room,narrow):lift
     let fov=station?Math.max(37,Math.atan(room/43)*360/pi):35
     const d=room/(2*Math.tan(fov*pi/360))*pose.zoom
-    const ang=station?pose.yaw:pose.yaw-(home&&narrow?.089:0)
-    const centerX=station?.x||0,centerY=station?station.y:home?.55+peek:.1
-    const centerZ=station?-13.32:home?(narrow?.25:.56)-peek*1.3:(boardPhone?1.21:.77)
+    const ang=station?pose.yaw:pose.yaw-(home&&narrow?.056:0)
+    const centerX=station?.x||0,centerY=station?station.y:home?.55+peek+(narrow?.65:0):.1
+    const centerZ=station?-13.32:home?(narrow?.25:.56)-peek*(h<600?.49:.96):(boardPhone?1.21:.77)
     camera.position.set(centerX+d*Math.cos(a)*Math.sin(ang),centerY+d*Math.sin(a),centerZ+d*Math.cos(a)*Math.cos(ang))
     camera.lookAt(centerX,centerY,centerZ)
     if(flight){
@@ -976,22 +1080,17 @@ function makeTable(canvas,notify){
     // A shallow view from the box can see and select the same displays
     // directly. Defer the scenic geometry until someone looks up or visits.
     const away=!!(station||flight)
-    const across=(home||dealtAt!==null)&&Math.cos(ang)>.32&&(a<.69||pose.zoom>1.09)
-    if(across)furnish()
+    camera.updateMatrixWorld()
+    lens.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
+    const across=camera.position.z>-9.7&&lens.intersectsBox(exhibits)
+    walls.visible=(!station||!!flight)&&surround.some(bounds=>lens.intersectsBox(bounds))
+    if(across||walls.visible)furnish()
+    if(walls.visible)hq.surround(camera.position)
     if((away||across)!==gallery.visible)renderer.shadowMap.needsUpdate=true
     gallery.visible=away||across
     plank.geometry=gallery.visible?windowTop:fullTop
     // Do not show private cards, votes or any other turn data from the gallery.
     dynamic.visible=!!live&&!away
-    if(hq){
-      const dark=station&&hq.night
-      warm.position.set(station?centerX-2.5:-4.5,5.1,station?-8.8:-3)
-      warm.intensity=station?dark?17:34:17
-      key.intensity=dark?1.25:2.48
-      rim.intensity=dark?1.24:.71
-      rim.color.set(dark?0x83b6ff:0xffc482)
-    }
-    camera.updateMatrixWorld()
   }
   function draw(t){
     frame=0
@@ -1011,21 +1110,23 @@ function makeTable(canvas,notify){
       if(resting.tilt===startTilt)resting.tilt=menuTilt()
     }
     const mobile=w/h<.8
-    lid.position.set(mobile?-.29:-2.64,.008,mobile?-2.59:-.24)
+    lid.position.set(mobile?-.54:-2.64,.008,mobile?-2.59:-.24)
     lid.scale.setScalar(mobile?.938:1)
-    drawing.position.set(mobile?4.34:2.42,.006,mobile?-3.66:-2.492)
-    scarlet.position.set(mobile?-2.87:4.73,0,mobile?2.18:-2.51)
+    drawing.position.set(mobile?3.63:2.42,.006,mobile?-3.66:-2.492)
+    drawing.scale.setScalar(mobile?.75:1)
+    scarlet.position.set(mobile?-2.76:4.73,0,mobile?3.08:-2.51)
     cream.position.set(mobile?3.34:5.93,0,mobile?-.34:-1.55)
-    onyx.position.set(mobile?-1.48:1.27,0,mobile?2.12:.49)
+    onyx.position.set(mobile?-1.44:1.27,0,mobile?2.93:.49)
     fan.scale.setScalar(mobile?.79:1)
-    fan.position.set(mobile?-2.36:0,0,mobile?2:0)
-    coins.position.set(mobile?-3.92:0,0,mobile?1.58:0)
+    fan.position.set(mobile?-2.42:0,0,mobile?2.6:0)
+    coins.position.set(mobile?-3.92:0,0,mobile?2.29:0)
     renderer.shadowMap.needsUpdate=true
     camera.aspect=w/h;camera.updateProjectionMatrix()
     renderer.setPixelRatio(Math.min(1.8,window.devicePixelRatio||1,2030/w))
     renderer.setSize(w,h,false)
     state.width=w;state.height=h
-    if(live){gameBoard(live);measure()}
+    if(live)gameBoard(live)
+    measure()
     if(state.hq==='overview'&&w/h<.92)notify('tower')
     invalidate()
   }
@@ -1038,7 +1139,11 @@ function makeTable(canvas,notify){
     const r=canvas.getBoundingClientRect()
     cursor.set((e.clientX-r.left)/r.width*2-1,1-(e.clientY-r.top)/r.height*2)
     ray.setFromCamera(cursor,camera)
-    const targets=state.hq?hq.targets:gallery.visible?[...interactive,...hq.targets]:interactive
+    const targets=state.hq?hq.targets:interactive.slice()
+    if(!state.hq&&state.view==='home'){
+      if(gallery.visible)targets.push(...hq.targets)
+      if(walls.visible)for(const frame of hq.frames)if(frame.parent.visible)targets.push(frame)
+    }
     for(const hit of ray.intersectObjects(targets,true)){
       if(hit.object.material.transparent)continue
       let p=hit.object
@@ -1070,7 +1175,7 @@ function makeTable(canvas,notify){
     // original target until release, unless the view or gesture changed.
     const item=drag&&!drag.moved&&!fingers.size?drag.held:null
     drag=null
-    if(item&&(interactive.includes(item)||hq?.targets.includes(item)))notify(item.userData.do)
+    if(item&&(interactive.includes(item)||hq?.targets.includes(item)||hq?.frames.includes(item)))notify(item.userData.do)
     invalidate()
   }
   canvas.onpointerleave=()=>{hover=null;invalidate()}
@@ -1138,7 +1243,7 @@ function makeTable(canvas,notify){
   }
   const ro=new ResizeObserver(resize);ro.observe(canvas)
   const ui=new ResizeObserver(measure);ui.observe(hud);ui.observe(status)
-  resize();home()
+  lighting();resize();home()
   function nudge(key){
     if(key==='ArrowRight')state.yaw+=.16
     if(key==='ArrowLeft')state.yaw-=.16

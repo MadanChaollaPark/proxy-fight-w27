@@ -4,7 +4,7 @@
  */
 function softwareTable(canvas){
   const ctx=canvas.getContext('2d',{alpha:false})
-  let width,height,color,z,u32,ratio=1
+  let width,height,color,z,u32,ratio=1,lamp=null
   const images=new WeakMap(),T=THREE
   const pv=new T.Matrix4(),matrix=new T.Matrix4(),nm=new T.Matrix3(),eye=new T.Vector3()
   function image(t){
@@ -32,6 +32,16 @@ function softwareTable(canvas){
     const a=matrix.multiplyMatrices(pv,mesh.matrixWorld).elements,b=nm.getNormalMatrix(mesh.matrixWorld).elements
     eye.setFromMatrixPosition(mesh.matrixWorld).sub(cameraPosition).normalize().negate()
     const light=mesh.material.isMeshBasicMaterial?0:1
+    // Approximate the night rig once per piece. Keep unlit art, the
+    // window and the bulb at their printed colours.
+    let red=1,green=.98,blue=.94
+    if(lamp&&light){
+      const pos=mesh.matrixWorld.elements
+      const dx=pos[12]-lamp.x,dy=pos[13]-lamp.y,dz=pos[14]-lamp.z
+      const warm=Math.min(1,7/(2+dx*dx+dy*dy+dz*dz))
+      red=.72+.56*warm;green=.826+.19*warm;blue=.96-.16*warm
+    }
+    const emission=m.emissiveMap?m.emissiveIntensity:0
     for(let i=0,j=0,k=0;i<count;i++,j+=3,k+=8){
       const x=p[j],y=p[j+1],z=p[j+2]
       const w=1/(x*a[3]+y*a[7]+z*a[11]+a[15])
@@ -45,7 +55,7 @@ function softwareTable(canvas){
         const X=nx*b[0]+ny*b[3]+nz*b[6],Y=nx*b[1]+ny*b[4]+nz*b[7],Z=nx*b[2]+ny*b[5]+nz*b[8]
         const inv=1/(Math.sqrt(X*X+Y*Y+Z*Z)||1)
         const f=(-.44*X+.84*Y-.31*Z)*inv
-        v[k+6]=.55+.42*Math.max(f,0)+.1*Y*inv
+        v[k+6]=.55+.42*Math.max(f,0)+.1*Y*inv+emission
         const fres=Math.max(0,1-Math.abs(X*eye.x+Y*eye.y+Z*eye.z)*inv)
         const spec=Math.max(0,(-.388*X+.864*Y+.317*Z)*inv)
         v[k+7]=m.envMap?Math.pow(spec,34)*110+fres*fres*60:0
@@ -89,7 +99,7 @@ function softwareTable(canvas){
             g=(rgba>>8&255)*nw+(east>>8&255)*ne+(south>>8&255)*sw+(se>>8&255)*q
             b=(rgba>>16&255)*nw+(east>>16&255)*ne+(south>>16&255)*sw+(se>>16&255)*q
           }
-          u32[index]=0xff000000|Math.min(255,r*f+add)|(Math.min(255,g*f*.98+add)<<8)|(Math.min(255,b*f*.94+add)<<16)
+          u32[index]=0xff000000|Math.min(255,r*f*red+add)|(Math.min(255,g*f*green+add)<<8)|(Math.min(255,b*f*blue+add)<<16)
           z[index]=zt
         }
       }
@@ -106,6 +116,7 @@ function softwareTable(canvas){
     },
     render(scene,camera){
       if(!color)return
+      lamp=scene.userData.lampPosition
       u32.fill(0xff151410);z.fill(Infinity)
       cameraPosition.copy(camera.position)
       scene.updateMatrixWorld();pv.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)

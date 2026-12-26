@@ -212,13 +212,33 @@ const Print=(()=>{
     },5)
   }
   function documentPage(){
-    return print(700,950,'#dcc59f',({c,r,fill,text,box})=>{
-      text('BOARD OF DIRECTORS',55,96,56,ink,'Anton','left',570)
-      text('COMPENSATION  /  SERIES B',55,162,22,ink,'Plex','left')
-      fill(55,201,590,4,ink)
-      for(let j=0;j<23;j++)fill(55,242+j*24,210+r()*366,5,'#89765e')
-      c.translate(331,452);c.rotate(-.25)
-      box(-245,-66,490,132,'#aa3321',8);text('CONFIDENTIAL',0,0,78,'#a63625','Anton')
+    return print(700,950,'#e9d4ad',({c,r,fill,text,box,tower,circle})=>{
+      const rule='#927f61',stamp='#aa3420'
+      text('BOARD OF DIRECTORS',55,83,55,ink,'Anton','left',488)
+      text('COMPENSATION  /  SERIES B',55,146,22,ink,'Plex','left')
+      tower(604,103,94,ink,'#e9d4ad')
+      fill(55,184,590,5,ink);fill(55,195,590,1,ink)
+      text('JENSEN HUANG',55,247,36,ink,'Anton','left')
+      text('PROPOSED GRANT',645,250,20,ink,'Plex','right')
+      text('$50B',55,329,96,'#194d40','Anton','left',206)
+      text('USD  50,000,000,000',645,338,27,'#194d40','Plex','right',336)
+      fill(55,393,590,2,rule)
+      for(const [i,label,value] of [[0,'FORM','RESTRICTED STOCK'],[1,'VESTING','ON BOARD APPROVAL'],[2,'STATUS','VOTE PENDING']]){
+        const y=437+64*i
+        text(label,55,y,22,ink,'Plex','left')
+        text(value,645,y,23,ink,'Plex','right')
+        fill(55,y+31,590,1,rule)
+      }
+      c.save();c.translate(377,683);c.rotate(-.144)
+      box(-251,-62,502,124,stamp,8);box(-241,-52,482,104,stamp,2)
+      text('CONFIDENTIAL',0,2,76,stamp,'Anton')
+      for(let j=0;j<1580;j++)fill(r()*504-252,r()*128-64,r()*4,2,'#ead4ae89')
+      c.restore()
+      circle(593,825,49,rule,3);circle(593,825,42,rule,1)
+      tower(593,825,58,rule,'#e9d4ad')
+      text('FOUNDER HQ',55,822,26,ink,'Anton','left')
+      text('W27   /   DRAFT  03',55,864,20,ink,'Plex','left')
+      fill(55,897,590,3,ink)
     },15)
   }
   return {ink,night,bone,red,sea,gold,print,cover,card,wood,mat,espresso,documentPage}

@@ -1,6 +1,6 @@
 // The three displays share the board's scene and camera. Nothing here reads
 // roles, ballots or the motion deck. All messages are fictional game props.
-function makeHQ({T,root,group,mesh,box,slab,cylinder,texture,face,shadow,brass,cpu}){
+function makeHQ({T,root,walls,group,mesh,box,slab,cylinder,texture,face,shadow,brass,cpu}){
   const {print}=Print,pi=Math.PI,tau=pi*2
   const ink='#0b1c1c',walnut='#41251c',gold='#f2c481',ivory='#ffedc6'
   const targets=[],rotors=[],nightLights=[]
@@ -11,6 +11,84 @@ function makeHQ({T,root,group,mesh,box,slab,cylinder,texture,face,shadow,brass,c
     panel.rotation.x=0
     if(lit)panel.material=new T.MeshBasicMaterial({map:panel.material.map})
     return panel
+  }
+  // The other three sides of the boardroom come into view on an orbit.
+  // The prints share the exhibits' destinations, never any player data.
+  const frames=[]
+  function paneling(){
+    return print(1536,512,'#271814',({c,r,fill})=>{
+      for(let i=0;i<96;i++){
+        const x=i*16
+        fill(x,0,14,512,i%2?'#543026':'#4d2c21')
+        fill(x,0,1.6,512,'#81503b')
+        for(let k=0;k<12;k++)fill(x+r()*14,r()*512,.8,80+r()*256,r()>.5?'#be876019':'#0e000419')
+      }
+      for(const x of [384,1152]){
+        const g=c.createRadialGradient(x,373,10,x,373,249)
+        g.addColorStop(0,'#ffc46c92');g.addColorStop(.35,'#ffa04c30');g.addColorStop(1,'#fd8c4000')
+        fill(x-250,0,500,512,g)
+      }
+      for(const x of [64,256,512,1024,1280,1472]){
+        fill(x-5,0,10,512,'#1a1612')
+        fill(x-4,0,2,512,'#ad763c')
+      }
+      for(const y of [72,459,475,502])fill(0,y,1536,3,'#ba874c')
+    },6)
+  }
+  function art(id){
+    const [title,caption,accent]={
+      jensen:['HARDWARE LAB','JENSEN HUANG','#a0cc62'],
+      tower:['FOUNDER HQ','WINTER   /   W27','#ff7641'],
+      sam:['RESEARCH LAB','SAM ALTMAN','#7cccb6']
+    }[id]
+    return print(1000,420,'#0c2225',({c,box,fill,text,path,chip,tower,rays,circle})=>{
+      box(16,16,968,388,gold,4);box(26,26,948,368,'#86643f',2)
+      for(const x of [16,984])for(const y of [16,404])circle(x,y,6,gold)
+      rays(193,211,111,144,72,gold,2)
+      circle(193,211,103,accent,3)
+      if(id==='jensen'){
+        chip(193,211,134,accent,ink)
+        fill(158,177,70,68,ink)
+        for(let i=0;i<3;i++)for(let j=0;j<3;j++)fill(165+20*i,183+20*j,16,16,accent)
+      }else if(id==='sam'){
+        box(124,160,138,88,accent,9);fill(183,252,20,11,accent);fill(152,263,83,6,accent)
+        path([145,185,165,204,145,222],accent,8);fill(177,217,30,6,accent)
+      }else tower(193,210,150,accent,ink)
+      text('F L O O R   2 7',629,95,34,gold,'Plex')
+      text(title,629,206,111,ivory,'Anton','center',540)
+      fill(367,283,524,2,gold)
+      text(caption,629,333,39,accent,'Plex','center',537,4)
+    },8)
+  }
+  function wing(x,z,turn,id,width){
+    const wall=group(walls,x,0,z,turn)
+    const panel=picture(wall,0,6.8,0,width,14.2,'walnut',paneling)
+    if(cpu)panel.geometry=new T.PlaneGeometry(width,14.2,24,4)
+    for(const y of [.32,1.02,12.13])box(wall,0,y,.09,width,.126,.224,brass)
+    for(const s of [-1,1]){
+      const lamp=group(wall,s*width*.25,3.55,.11)
+      box(lamp,0,0,0,1.18,4.5,.38,ink)
+      for(const dx of [-.33,0,.33])cylinder(lamp,dx,0,.28,.129,3.79,light,12)
+      for(const y of [-1.98,1.98])box(lamp,0,y,.21,1.19,.22,.53,brass)
+    }
+    const frame=group(wall,0,3.95,.19)
+    frame.userData.do=id
+    box(frame,0,0,0,10.1,4.37,.34,ink)
+    box(frame,0,0,.17,9.94,4.22,.113,brass)
+    picture(frame,0,0,.234,9.74,4.091,'frame-'+id,()=>art(id))
+    wall.traverse(o=>{o.castShadow=o.receiveShadow=false})
+    frames.push(frame)
+  }
+  function surround(camera){
+    if(!frames.length){
+      wing(-22,2,pi/2,'jensen',40.2)
+      wing(22,2,-pi/2,'sam',40.2)
+      wing(0,22,pi,'tower',44.2)
+    }
+    // A long lens can move outside the room. Cut away the wall behind it.
+    walls.children[0].visible=camera.x>-20
+    walls.children[1].visible=camera.x<20
+    walls.children[2].visible=camera.z<20
   }
   function bay(afterDark){
     return print(3000,1000,'#213855',({c,r,path,fill,circle})=>{
@@ -357,5 +435,5 @@ function makeHQ({T,root,group,mesh,box,slab,cylinder,texture,face,shadow,brass,c
   }
   // The scenery beyond the glass must not cast shadows into the room.
   for(const layer of [room,city])layer.traverse(o=>{o.castShadow=false;o.receiveShadow=false})
-  return {targets,interact,animate,action,get night(){return night}}
+  return {targets,frames,surround,interact,animate,action,get night(){return night}}
 }
