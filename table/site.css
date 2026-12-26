@@ -24,6 +24,14 @@ nav,#cam{display:flex;align-items:center;gap:8px}
 .logo span{display:block}
 .tool{border-radius:7px;background:#0b1514d9;border:1px solid var(--line);min-width:44px;height:45px;font-size:15px}
 .tool:hover{background:#253431;border-color:var(--cream)}
+.tool[data-act=audio][aria-pressed=true]{color:#ffda91;border-color:#ebba6d;background:#243b33}
+.effects{display:grid;align-items:center;grid-template-columns:auto minmax(60px,1fr) 46px;gap:10px 14px;background:#0b1917;border:1px solid #e4c88244;border-radius:7px;padding:12px 15px;font-size:16px}
+.effects input{accent-color:var(--gold);cursor:pointer;margin:0}
+#soundLevel{width:100%;height:28px}
+#soundValue{text-align:right;font:14px var(--mono);color:var(--gold)}
+.buzz{display:flex;grid-column:1/-1;align-items:center;gap:9px;cursor:pointer;min-height:34px;border-top:1px solid #ffda912c;padding-top:9px;flex-wrap:wrap}
+.buzz input{width:18px;height:18px}
+.buzz span{font-size:13px;color:#bcc8bd;margin-left:auto}
 .book{padding:0 17px}
 #hud{position:fixed;bottom:clamp(25px,4vh,80px);left:50%;transform:translateX(-50%);width:min(890px,94%);text-align:center;pointer-events:none}
 #hud button,#hud input,#hud select,#hud a{pointer-events:auto}
@@ -31,6 +39,7 @@ nav,#cam{display:flex;align-items:center;gap:8px}
 .btn{padding:13px 24px;min-height:51px;border-radius:7px;color:#161411;background:var(--cream);border:1px solid #ffffd960;box-shadow:0 3px 0 #aa9471,0 8px 19px #05080359;font-size:18px}
 .btn.hot{background:#ff6033;border-color:#ff9e69;box-shadow:0 3px #a72b12,0 8px 19px #05080359;color:#171107}
 .btn:hover:not(:disabled){transform:translateY(-3px);filter:brightness(1.1)}
+.btn:active:not(:disabled){transform:translateY(2px);box-shadow:inset 0 2px 6px #1a080632;transition-duration:.05s}
 .btn.dark{color:var(--cream);background:#112220f7;border-color:#eadab3a1;box-shadow:0 3px #091613,0 7px 14px #0003}
 .menu .row .btn{min-width:203px;min-height:62px;font-size:20px}
 .menu .row .btn.hot{min-width:237px}

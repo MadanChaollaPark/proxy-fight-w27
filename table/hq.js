@@ -338,6 +338,9 @@ function makeHQ({T,root,group,mesh,box,slab,cylinder,texture,face,shadow,brass,c
       screen.material.map=texture(message?'hq-mail'+message:'hq-inbox',inbox)
     }
     sign.visible=night&&boost
+    if(id==='tower')return night?'lights':'sunset'
+    if(id==='jensen')return boost?'boost':'coast'
+    if(id==='sam')return 'mail'
   }
   function animate(t){
     if(spinStart===null)return false

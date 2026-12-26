@@ -234,11 +234,14 @@ function makeTable(canvas,notify){
     mesh(g,get(geo,'enamel',()=>new T.CircleGeometry(.888,56)),enamel,0,.116,0,false).rotation.x=-pi/2
     return g
   }
-  function pawn(parent,x,z,color,size=1,office=null){
+  function pawn(parent,x,z,color,size=1,office=null,liftable=false){
     const g=group(parent,x,0,z)
     g.scale.setScalar(size)
-    shadow(g,.01,.01,1.17,1.17,.92,.5)
-    shadow(g,.16,.09,1.37,1.37,.42,.5,.007)
+    // Keep the contact shadows on the felt as a player lifts a piece.
+    const floor=liftable?group(parent,x,0,z):g
+    floor.scale.setScalar(size)
+    shadow(floor,.01,.01,1.17,1.17,.92,.5)
+    shadow(floor,.16,.09,1.37,1.37,.42,.5,.007)
     const lacquer='*'+color
     // Turned foot, two recessed cuts, and a brass ferrule under the head.
     lathe(g,0,0,0,[
@@ -446,7 +449,7 @@ function makeTable(canvas,notify){
     const accent=player.tone||'#243131'
     const name=player.name.toUpperCase()
     const texkey='seat:'+name+':'+display+':'+accent+':'
-    const figure=pawn(p,0,0,playerColors[index],.86,player.revealed)
+    const figure=pawn(p,0,0,playerColors[index],.86,player.revealed,true)
     const plate=group(p,0,.08,.814)
     plate.rotation.x=plateAngle
     slab(plate,0,.002,0,2.217,.19,.861,.069,'#38211a',.038)
@@ -468,6 +471,12 @@ function makeTable(canvas,notify){
       const halo=mesh(p,get(geo,'seatHalo',()=>new T.TorusGeometry(.58,.038,8,48)),material('+#ffc666'),0,.029,0,false)
       halo.rotation.x=-pi/2
       p.userData.glow=halo;p.userData.lift=figure;p.userData.title=name
+      if(player.selected){
+        // Keep the current pick slightly proud of the felt after release.
+        p.userData.defaultY=.115
+        if(!reduce.matches)figure.position.y=.28
+        halo.scale.setScalar(1.12)
+      }
       if(player.voted!=null){
         let gold
         p.userData.markSpeaker=key=>{
@@ -708,10 +717,10 @@ function makeTable(canvas,notify){
         socket(board,x,z,side)
         if(j>=model.score[side])continue
         const tile=group(board,x,.322,z)
-        shadow(tile,.02,.03,1.26,1.33,.75,.03)
+        shadow(board,x+.02,z+.03,1.26,1.33,.75,.03,.327)
         slab(tile,0,.007,0,1.192,.15,1.254,.044,side?'*#315947':'*#7c2016',.024)
         face(tile,0,.159,0,1.158,1.22,.029,'tile'+side,()=>Type.tile(side))
-        if(model.land===side&&j===model.score[side]-1)drop(tile,3,35,pi*2)
+        if(model.impact&&model.land===side&&j===model.score[side]-1)animations.push({tile,y:tile.position.y})
       }
     }
     const pts=positions(n,mobile),roll=model.tally?[]:null
@@ -773,6 +782,22 @@ function makeTable(canvas,notify){
       else dealtAt=null
     }
     for(const a of animations){
+      if(a.tile){
+        // A short fall followed by a smaller rebound. Trigger the impact on
+        // the frame that reaches the socket, even on a slow renderer.
+        const q=still?1:Math.min(1,elapsed/290)
+        const bounce=still?1:T.MathUtils.clamp((elapsed-290)/118,0,1)
+        const lift=1-q*q
+        a.tile.position.y=a.y+2.16*lift+.37*bounce*(1-bounce)
+        a.tile.rotation.x=.51*lift+.057*Math.sin(bounce*pi)
+        a.tile.rotation.y=-.27*(1-q)**2
+        if(q===1&&live.impact){
+          if(!state.hq)live.impact()
+          live.impact=null
+        }
+        if(bounce<1)busy=true
+        continue
+      }
       const q=still?1:T.MathUtils.clamp((elapsed-a.delay)/(a.deal?390:495),0,1)
       const f=1-Math.pow(1-q,3)
       if(a.deal){
@@ -790,7 +815,9 @@ function makeTable(canvas,notify){
     for(const o of interactive){
       const it=o.userData.lift
       if(!it||animations.some(a=>a.o===it))continue
-      const delta=(o.userData.defaultY||0)+(o===hover?.19:0)-it.position.y
+      const held=!still&&drag?.held===o&&!drag.moved
+      const elevation=held ? .32 : o===hover ? .19 : 0
+      const delta=(o.userData.defaultY||0)+elevation-it.position.y
       if(Math.abs(delta)>.002){
         it.position.y+=delta*(still?1:.31)
         busy=true
@@ -844,8 +871,9 @@ function makeTable(canvas,notify){
   }
   function operate(){
     if(!state.hq)return
-    hq.interact(state.hq,reduce.matches)
+    const sound=hq.interact(state.hq,reduce.matches)
     invalidate()
+    return sound
   }
   function bounds(){
     if(state.hq==='overview')return [-.41,.41,.045,.39]
@@ -978,17 +1006,21 @@ function makeTable(canvas,notify){
     if(flight)return
     stopCamera()
     fingers.set(e.pointerId,{x:e.clientX,y:e.clientY})
-    drag={x:e.clientX,y:e.clientY,a:state.yaw,t:state.tilt,moved:false}
+    drag={x:e.clientX,y:e.clientY,a:state.yaw,t:state.tilt,moved:false,held:fingers.size===1?pick(e):null}
     canvas.setPointerCapture(e.pointerId)
+    invalidate()
   }
   canvas.onpointerup=e=>{
     fingers.delete(e.pointerId)
-    const tap=drag&&!drag.moved&&!fingers.size
+    // Lifting a card can move its edge away from the pointer. Keep the
+    // original target until release, unless the view or gesture changed.
+    const item=drag&&!drag.moved&&!fingers.size?drag.held:null
     drag=null
-    if(tap){const item=pick(e);if(item)notify(item.userData.do)}
+    if(item&&(interactive.includes(item)||hq?.targets.includes(item)))notify(item.userData.do)
+    invalidate()
   }
   canvas.onpointerleave=()=>{hover=null;invalidate()}
-  canvas.onpointercancel=e=>{fingers.delete(e.pointerId);drag=null}
+  canvas.onpointercancel=e=>{fingers.delete(e.pointerId);drag=null;invalidate()}
   canvas.onpointermove=e=>{
     if(fingers.has(e.pointerId)){
       const old=fingers.size===2?gap():0
