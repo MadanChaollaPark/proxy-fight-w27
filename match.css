@@ -183,3 +183,10 @@ dialog>.action{width:100%}
  .slip b{font-size:21px}
  .meta{letter-spacing:0}
 }
+.slips.disks{position:relative;aspect-ratio:2;gap:0;max-width:548px;isolation:isolate}
+.disks canvas{display:block;position:absolute;inset:0;width:100%;height:100%;pointer-events:none;filter:drop-shadow(0 14px 12px #0007)}
+.slips.disks button{padding:0;display:block;transform:none;box-shadow:none;border:none;background:transparent;border-radius:10px}
+.slips.disks button>*{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+.slips.disks button::before{display:none}
+.slips.disks button:focus-visible{outline:2px dashed var(--paper);outline-offset:-6px}
+@media(max-height:760px) and (min-width:701px){.slips.disks{max-width:456px}.delegation{margin:18px auto}}

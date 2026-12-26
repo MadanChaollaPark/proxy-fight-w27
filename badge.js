@@ -140,5 +140,124 @@ const Badge=(()=>{
     }
     draw(performance.now())
   }
-  return {mount,stop}
+  // A pair of physical 3.5-inch ballot disks. HTML buttons above the canvas
+  // supply focus targets and a readable fallback when acceleration is disabled.
+  function disks(host){
+    stop()
+    if(!host||disabled||!window.THREE)return
+    active=host
+    const T=window.THREE
+    try{
+      if(!renderer)renderer=new T.WebGLRenderer({antialias:true,alpha:true,powerPreference:'low-power'})
+    }catch{disabled=true;return}
+    const scene=new T.Scene(),camera=new T.PerspectiveCamera(24,2,0.1,30)
+    camera.position.z=10
+    const buttons=[...host.querySelectorAll('button')]
+    const groups=[]
+    const width=Math.min(1512,Math.max(750,Math.round(host.clientWidth*2)))
+    renderer.setSize(width,Math.round(width/2),false)
+    const rubber=new T.MeshPhongMaterial({color:0x191b1c,specular:0x404044,shininess:32})
+    const steel=new T.MeshPhongMaterial({color:0xb6b8b4,specular:0xfefcfc,shininess:55})
+    const black=new T.MeshPhongMaterial({color:0x0e0d0d,shininess:4})
+    function decal(isPay){
+      const c=document.createElement('canvas')
+      c.width=800;c.height=460
+      const ctx=c.getContext('2d')
+      const ink=isPay?'#142a14':'#2c130b'
+      const color=isPay?'#c6f599':'#ff7547'
+      ctx.fillStyle=color
+      ctx.fillRect(0,0,800,460)
+      ctx.fillStyle=ink
+      ctx.textAlign='center'
+      ctx.font='35px Plex'
+      ctx.fillText('BOARD  /  '+(isPay?'PAY–02':'FIRE–01'),400,63)
+      ctx.fillRect(35,92,730,4)
+      ctx.font='136px Anton'
+      ctx.fillText(isPay?'APPROVE PAY':'FIRE JENSEN',400,286,723)
+      ctx.fillRect(35,336,730,4)
+      ctx.font='42px Plex'
+      ctx.fillText((isPay?4:7)+' VOTES NEEDED',400,415)
+      const pix=ctx.getImageData(0,0,c.width,c.height)
+      for(let k=0;k<pix.data.length;k+=4){
+        const delta=Math.random()*22-11
+        for(let j=0;j<3;j++)pix.data[k+j]+=delta
+      }
+      ctx.putImageData(pix,0,0)
+      const tex=new T.CanvasTexture(c)
+      tex.colorSpace=T.SRGBColorSpace
+      tex.anisotropy=4
+      return new T.MeshPhongMaterial({map:tex,shininess:10,specular:0x111111})
+    }
+    for(let i=0;i<2;i++){
+      const group=new T.Group()
+      group.position.x=i?2:-2
+      group.rotation.z=i?-.04:.04
+      group.rotation.x=-.11
+      scene.add(group);groups.push(group)
+      function add(geo,mat,x,y,z){
+        const o=new T.Mesh(geo,mat)
+        o.position.set(x,y,z);group.add(o);return o
+      }
+      function box(x,y,z,w,h,d,m){return add(new T.BoxGeometry(w,h,d),m,x,y,z)}
+      const body=new T.Shape()
+      body.moveTo(-1.68,1.7);body.lineTo(1.38,1.7)
+      body.lineTo(1.68,1.4);body.lineTo(1.68,-1.7);body.lineTo(-1.68,-1.7);body.closePath()
+      const mat=new T.MeshPhongMaterial({color:i?0x86c659:0xe94b1d,specular:0x393330,shininess:24})
+      add(new T.ExtrudeGeometry(body,{depth:.116,bevelThickness:.042,bevelSize:.042,bevelSegments:4}),mat,0,0,-.058)
+      box(0,-.577,.105,2.95,1.95,.014,rubber)
+      box(0,-.577,.118,2.927,1.93,.014,mat)
+      add(new T.PlaneGeometry(2.826,1.78),decal(i),0,-.56,.132)
+      box(-.085,1.142,.106,2.41,1.15,.016,rubber)
+      box(.045,1.145,.122,1.84,1.13,.03,steel)
+      box(.538,1.116,.14,.426,.89,.021,black)
+      box(-.352,1.182,.14,.721,.036,.012,rubber)
+      for(let j=0;j<8;j++)box(-.676+.082*j,.947,.14,.026,.16,.01,rubber)
+      for(const x of [-1.57,1.57]){
+        box(x,-1.418,.105,.146,.205,.018,black)
+        box(x*.931,1.229,.125,.159,.047,.011,rubber)
+        box(x*.931,1.326,.125,.159,.047,.011,rubber)
+        const screw=add(new T.CylinderGeometry(.047,.047,.025,12),rubber,x,.56,.11)
+        screw.rotation.x=Math.PI/2
+      }
+    }
+    scene.add(new T.AmbientLight(0xfff8ed,1.76))
+    const key=new T.DirectionalLight(0xfffcf7,1.8)
+    key.position.set(-3,4,6);scene.add(key)
+    const edge=new T.DirectionalLight(0xffbe9a,2.4)
+    edge.position.set(4,-1,-2);scene.add(edge)
+    host.prepend(renderer.domElement)
+    host.classList.add('disks')
+    const tilt=buttons.map(()=>({x:0,y:0,z:0}))
+    let running=false
+    function draw(){
+      if(host!==active)return
+      let moving=false
+      for(let i=0;i<2;i++){
+        const g=groups[i],t=tilt[i]
+        const ease=quiet.matches?1:.19
+        const dz=t.z-g.position.z,dx=t.x-.11-g.rotation.x,dy=t.y-g.rotation.y
+        g.position.z+=dz*ease;g.rotation.x+=dx*ease;g.rotation.y+=dy*ease
+        if(Math.abs(dz)+Math.abs(dx)+Math.abs(dy)>.002)moving=true
+      }
+      renderer.render(scene,camera)
+      running=moving&&!quiet.matches
+      if(running)frame=requestAnimationFrame(draw)
+    }
+    buttons.forEach((btn,i)=>{
+      const set=(x,y,z)=>{tilt[i]={x,y,z};if(!running)draw()}
+      btn.onpointermove=e=>{
+        if(e.pointerType==='touch'||quiet.matches)return
+        const r=btn.getBoundingClientRect()
+        set(((e.clientY-r.top)/r.height-.5)*.48,((e.clientX-r.left)/r.width-.5)*.48,.57)
+      }
+      btn.onfocus=()=>{if(!quiet.matches)set(.07,0,.44)}
+      btn.onpointerleave=btn.onblur=()=>set(0,0,0)
+    })
+    dispose=()=>{
+      scene.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.map?.dispose();o.material.dispose()}})
+      renderer.domElement.remove()
+    }
+    draw()
+  }
+  return {mount,stop,disks}
 })()

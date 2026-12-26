@@ -185,6 +185,7 @@ function confirmVote(){
       <button data-do="pay" class="slip pay">${icon('dollar')}<b>Approve pay</b><span>4 votes needed</span></button>
     </div>
     <div class="hint">Select a ballot to seal it.</div>`)
+  Badge.disks($('.slips'))
 }
 function cast(v){
   Board.vote(game,chosen,v)
