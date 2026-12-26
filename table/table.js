@@ -9,7 +9,7 @@ function makeTable(canvas,notify){
   renderer.shadowMap.enabled=true
   renderer.shadowMap.type=T.PCFSoftShadowMap
   renderer.shadowMap.autoUpdate=false
-  const scene=new T.Scene(),camera=new T.PerspectiveCamera(35,1,.32,94)
+  const scene=new T.Scene(),camera=new T.PerspectiveCamera(35,1,.32,145)
   const cache=new Map(),geo=new Map(),textures=new Map(),interactive=[]
   const get=(m,k,fn)=>{if(!m.has(k))m.set(k,fn());return m.get(k)}
   // A large side window and two soft studio strips. The brass reflects the
@@ -106,7 +106,7 @@ function makeTable(canvas,notify){
     const s=key.shadow.camera
     const angle=shader.defines?.BADGE?plateAngle:0
     const normal=new T.Vector3(0,Math.cos(angle),Math.sin(angle))
-    const light=key.position.clone().normalize()
+    const light=key.position.clone().sub(key.target.position).normalize()
     const right=new T.Vector3(light.z,0,-light.x).normalize()
     const up=new T.Vector3().crossVectors(light,right)
     const slope=v=>(normal.dot(v)/normal.dot(light)).toFixed(6)
@@ -202,13 +202,18 @@ function makeTable(canvas,notify){
   if(renderer.cpu)plank.geometry=new T.PlaneGeometry(84,68,36,30)
   plank.material.map.wrapS=plank.material.map.wrapT=T.RepeatWrapping
   plank.material.map.repeat.set(4,4)
+  // Crop the wood at the window sill without changing the grain under the board.
+  const fullTop=plank.geometry,windowTop=new T.PlaneGeometry(84,52,36,24)
+  windowTop.translate(0,-8,0)
+  const topUV=windowTop.attributes.uv
+  for(let i=0;i<topUV.count;i++)topUV.setY(i,topUV.getY(i)*52/68)
   shadow(surface,.06,.09,19.45,12.82,.73,.06)
   slab(surface,0,.015,0,19.32,.16,12.92,1.21,'#102720',.05)
   slab(surface,0,.146,0,19.22,.063,12.82,1.17,'#224337',.022)
   face(surface,0,.21,0,19.18,12.78,1.16,'mat',Print.mat)
   scene.add(new T.HemisphereLight(0xe6edff,0x8f735a,.89))
   const key=new T.DirectionalLight(0xffefd9,2.48)
-  key.position.set(-8.2,10,-4.5);scene.add(key)
+  key.position.set(-8.2,10,-4.5);scene.add(key,key.target)
   key.castShadow=true
   key.shadow.mapSize.set(2048,2048)
   Object.assign(key.shadow.camera,{left:-11,right:11,top:10,bottom:-10,near:.8,far:32})
@@ -532,6 +537,56 @@ function makeTable(canvas,notify){
   // Keep the rendered pose separate from the destination. Grabbing the
   // board mid-move continues from the precise view underneath the pointer.
   const pose={yaw:state.yaw,tilt:state.tilt,zoom:1}
+  const gallery=group(scene)
+  gallery.visible=false
+  let hq=null,flight=null,tablePose=null
+  // Wide displays can show the skyline and the box together. Portrait
+  // starts overhead so both motion cards and the title fit at full size.
+  const menuTilt=()=>w/h>=1.3?.275:.765
+  const stations={
+    overview:{x:0,y:1.84,angle:.024,tilt:.14,width:22.2,height:11.64},
+    jensen:{x:-6.76,y:1.45,angle:.27,tilt:.211,width:6.97,height:7.19},
+    tower:{x:0,y:2.34,angle:-.24,tilt:.192,width:6.91,height:9.5},
+    sam:{x:6.76,y:1.58,angle:-.2,tilt:.221,width:6.48,height:7.48}
+  }
+  function furnish(){
+    hq??=makeHQ({T,root:gallery,group,mesh,box,slab,cylinder,texture,face,shadow,brass,cpu:renderer.cpu})
+  }
+  function visit(id){
+    if(id==='overview'&&w/h<.92)id='tower'
+    if(id&&!stations[id])return
+    if(id)furnish()
+    if(!state.hq)tablePose={...pose}
+    flight=reduce.matches?null:{
+      eye:camera.position.clone(),rotation:camera.quaternion.clone(),fov:camera.fov,
+      start:performance.now(),duration:state.hq&&id?630:885
+    }
+    state.hq=id
+    key.target.position.z=id?-13:0
+    key.position.z=key.target.position.z-4.5
+    renderer.shadowMap.needsUpdate=true
+    hover=null;travel=null;drag=null;fingers.clear()
+    canvas.style.cursor='grab'
+    if(id)Object.assign(state,{yaw:stations[id].angle,tilt:stations[id].tilt,zoom:1})
+    else Object.assign(state,tablePose)
+    invalidate()
+    return id
+  }
+  function operate(){
+    if(!state.hq)return
+    hq.interact(state.hq,reduce.matches)
+    invalidate()
+  }
+  function bounds(){
+    if(state.hq==='overview')return [-.41,.41,.045,.39]
+    if(state.hq)return [-.94,.94,.04,.82]
+    return [-Infinity,Infinity,state.view==='home'?.245:.36,maxTilt()]
+  }
+  function orbit(yaw,tilt){
+    const [left,right,down,up]=bounds()
+    state.yaw=T.MathUtils.clamp(yaw,left,right)
+    state.tilt=T.MathUtils.clamp(tilt,down,up)
+  }
   let travel=null
   function glide(duration,from=pose){
     travel=reduce.matches?null:{...from,start:performance.now(),duration}
@@ -550,25 +605,62 @@ function makeTable(canvas,notify){
     const boardPhone=w/h<.86
     const count=live?.players.length||5
     const playHeight=boardPhone?Math.max(8.85/(w/h),count>6?17.4:13.49):Math.max(11.54,15.8/(w/h))
-    const room=home?(narrow?Math.max(13.3,8.2/(w/h)):Math.max(10.1,15.9/(w/h))):playHeight
-    const d=room/(2*Math.tan(camera.fov*pi/360))*pose.zoom
-    const a=Math.min(1.545,pose.tilt+portraitTilt()),ang=pose.yaw-(home&&narrow?.089:0)
-    const centerY=home?.55:.1,centerZ=home?(narrow?.25:.56):(boardPhone?1.21:.77)
-    camera.position.set(d*Math.cos(a)*Math.sin(ang),centerY+d*Math.sin(a),centerZ+d*Math.cos(a)*Math.cos(ang))
-    camera.lookAt(0,centerY,centerZ)
+    const station=stations[state.hq]
+    const a=station?pose.tilt:Math.min(1.545,pose.tilt+portraitTilt())
+    const peek=home&&!station?1-T.MathUtils.smootherstep(a,.265,.615):0
+    const room=station?Math.max(station.height*(h<600&&w>h?1.23:1),station.width/(w/h)):
+      home?(narrow?Math.max(13.3,8.2/(w/h)):Math.max(10.1,(15.9+2.2*peek)/(w/h))):playHeight
+    let fov=station?Math.max(37,Math.atan(room/43)*360/pi):35
+    const d=room/(2*Math.tan(fov*pi/360))*pose.zoom
+    const ang=station?pose.yaw:pose.yaw-(home&&narrow?.089:0)
+    const centerX=station?.x||0,centerY=station?station.y:home?.55+peek:.1
+    const centerZ=station?-13.32:home?(narrow?.25:.56)-peek*1.3:(boardPhone?1.21:.77)
+    camera.position.set(centerX+d*Math.cos(a)*Math.sin(ang),centerY+d*Math.sin(a),centerZ+d*Math.cos(a)*Math.cos(ang))
+    camera.lookAt(centerX,centerY,centerZ)
+    if(flight){
+      const progress=reduce.matches?1:T.MathUtils.smootherstep(t-flight.start,0,flight.duration)
+      camera.position.lerp(flight.eye,1-progress)
+      camera.quaternion.slerp(flight.rotation,1-progress)
+      fov=T.MathUtils.lerp(flight.fov,fov,progress)
+      if(progress===1)flight=null
+    }
+    if(camera.fov!==fov){camera.fov=fov;camera.updateProjectionMatrix()}
+    // A shallow view from the box can see and select the same displays
+    // directly. Defer the scenic geometry until someone looks up or visits.
+    const away=!!(station||flight)
+    const across=(home||dealtAt!==null)&&Math.cos(ang)>.32&&(a<.69||pose.zoom>1.09)
+    if(across)furnish()
+    if((away||across)!==gallery.visible)renderer.shadowMap.needsUpdate=true
+    gallery.visible=away||across
+    plank.geometry=gallery.visible?windowTop:fullTop
+    // Do not show private cards, votes or any other turn data from the gallery.
+    dynamic.visible=!!live&&!away
+    if(hq){
+      const dark=station&&hq.night
+      warm.position.set(station?centerX-2.5:-4.5,5.1,station?-8.8:-3)
+      warm.intensity=station?dark?17:34:17
+      key.intensity=dark?1.25:2.48
+      rim.intensity=dark?1.24:.71
+      rim.color.set(dark?0x83b6ff:0xffc482)
+    }
     camera.updateMatrixWorld()
   }
   function draw(t){
     frame=0
     updateCamera(t)
-    const playing=animate(t)
+    const playing=animate(t),turning=state.hq&&hq.animate(t)
     renderer.render(scene,camera)
-    if(playing||travel)invalidate()
+    if(playing||travel||flight||turning)invalidate()
   }
   function invalidate(){if(!frame)frame=requestAnimationFrame(draw)}
   function resize(){
+    const startTilt=menuTilt()
     w=canvas.clientWidth;h=canvas.clientHeight
     if(!w||!h)return
+    if(state.view==='home'&&startTilt!==menuTilt()){
+      const resting=state.hq?tablePose:state
+      if(resting.tilt===startTilt)resting.tilt=menuTilt()
+    }
     const mobile=w/h<.8
     lid.position.set(mobile?-.29:-2.64,.008,mobile?-2.59:-.24)
     lid.scale.setScalar(mobile?.938:1)
@@ -585,6 +677,7 @@ function makeTable(canvas,notify){
     renderer.setSize(w,h,false)
     state.width=w;state.height=h
     if(live)gameBoard(live)
+    if(state.hq==='overview'&&w/h<.92)notify('tower')
     invalidate()
   }
   function toScreen(obj){
@@ -592,10 +685,13 @@ function makeTable(canvas,notify){
     return [(v.x+1)*w/2,(1-v.y)*h/2]
   }
   function pick(e){
+    if(flight)return
     const r=canvas.getBoundingClientRect()
     cursor.set((e.clientX-r.left)/r.width*2-1,1-(e.clientY-r.top)/r.height*2)
     ray.setFromCamera(cursor,camera)
-    for(const hit of ray.intersectObjects(interactive,true)){
+    const targets=state.hq?hq.targets:gallery.visible?[...interactive,...hq.targets]:interactive
+    for(const hit of ray.intersectObjects(targets,true)){
+      if(hit.object.material.transparent)continue
       let p=hit.object
       while(p&&!p.userData.do)p=p.parent
       if(p)return p
@@ -604,6 +700,7 @@ function makeTable(canvas,notify){
   const fingers=new Map()
   const gap=()=>{const [p,q]=[...fingers.values()];return Math.hypot(q.x-p.x,q.y-p.y)||1}
   canvas.onpointerdown=e=>{
+    if(flight)return
     stopCamera()
     fingers.set(e.pointerId,{x:e.clientX,y:e.clientY})
     drag={x:e.clientX,y:e.clientY,a:state.yaw,t:state.tilt,moved:false}
@@ -627,8 +724,7 @@ function makeTable(canvas,notify){
       const x=e.clientX-drag.x,y=e.clientY-drag.y
       if(Math.hypot(x,y)>5)drag.moved=true
       if(drag.moved){
-        state.yaw=drag.a-x/w*2.45
-        state.tilt=T.MathUtils.clamp(drag.t+y/h*1.68,.36,maxTilt())
+        orbit(drag.a-x/w*2.45,drag.t+y/h*1.68)
         invalidate()
       }
     }else{
@@ -642,17 +738,24 @@ function makeTable(canvas,notify){
   }
   function maxTilt(){return 1.545-portraitTilt()}
   function zoom(d,smooth=true){
-    state.zoom=T.MathUtils.clamp(state.zoom*d,.53,1.32)
+    const menu=state.view==='home'&&!state.hq
+    state.zoom=T.MathUtils.clamp(state.zoom*d,state.hq?.62:.53,menu?1.55:1.32)
     if(smooth)glide(180)
     else invalidate()
   }
   canvas.onwheel=e=>{e.preventDefault();zoom(Math.exp(Math.sign(e.deltaY)*.072))}
   function reset(){
+    if(state.hq){
+      const s=stations[state.hq]
+      Object.assign(state,{yaw:s.angle,tilt:s.tilt,zoom:1})
+      glide(380)
+      return
+    }
     const home=state.view==='home'
     // Take the shortest path home even after several rotations.
     const yaw=home?.035:0
     state.yaw=yaw
-    state.tilt=home?.765:.945
+    state.tilt=home?menuTilt():.945
     state.zoom=1
     glide(420,{...pose,yaw:yaw+Math.atan2(Math.sin(pose.yaw-yaw),Math.cos(pose.yaw-yaw))})
   }
@@ -668,7 +771,7 @@ function makeTable(canvas,notify){
       obj.position.y=obj.userData.defaultY
     }
     reset()
-    glide(1550,{yaw:.47,tilt:.52,zoom:.9})
+    glide(1550,w/h>=1.3?{yaw:.21,tilt:.194,zoom:1.145}:{yaw:.47,tilt:.52,zoom:.9})
     renderer.shadowMap.needsUpdate=true
   }
   const ro=new ResizeObserver(resize);ro.observe(canvas)
@@ -676,9 +779,10 @@ function makeTable(canvas,notify){
   function nudge(key){
     if(key==='ArrowRight')state.yaw+=.16
     if(key==='ArrowLeft')state.yaw-=.16
-    if(key==='ArrowDown')state.tilt=Math.max(.36,state.tilt-.1)
-    if(key==='ArrowUp')state.tilt=Math.min(maxTilt(),state.tilt+.1)
+    if(key==='ArrowDown')state.tilt-=.1
+    if(key==='ArrowUp')state.tilt+=.1
+    orbit(state.yaw,state.tilt)
     glide(210)
   }
-  return {home,reset,zoom,toScreen,state,interactive,change,nudge}
+  return {home,reset,zoom,toScreen,state,interactive,change,nudge,visit,operate,hqAction:()=>hq?.action(state.hq)}
 }

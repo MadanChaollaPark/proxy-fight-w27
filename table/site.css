@@ -161,3 +161,63 @@ dialog>.btn,#lineup>.btn{width:100%;margin-top:16px}
  .playing #hud{bottom:6px}
  .playing .cue p{font-size:12px}
 }
+
+/* Window-side exhibits share the canvas. Hide the private turn, including
+   its keyboard controls, while the camera is away from the board. */
+.explore,.back{padding:0 16px}
+.explore{color:#ffdc93;border-color:#f8c57394;background:#201d15e8}
+.explore:hover{background:#40301d}
+.touring :is(.logo,#hud,#status,.explore,.book,[data-act=log]){display:none}
+body.touring #shade{background:radial-gradient(ellipse at 50% 40%,transparent 42%,#08081459 98%),linear-gradient(#0b0e22a6,transparent 16%,transparent 68%,#071211ed)}
+#hq-head,.exhibits{position:fixed;left:50%;transform:translateX(-50%);text-align:center}
+#hq-head{top:clamp(27px,5vh,55px);font:13px var(--mono);letter-spacing:.16em;white-space:nowrap;text-shadow:0 1px 7px #170909}
+#hq-head i{display:inline-block;width:5px;height:5px;border-radius:50%;margin:0 10px 2px;background:#ffc46e}
+.exhibits{bottom:max(3.7vh,env(safe-area-inset-bottom));width:max-content;max-width:97vw}
+#hq-intro{font:400 clamp(24px,3.4vh,42px)/1.1 var(--display);letter-spacing:.024em;text-transform:uppercase;text-shadow:0 2px 8px #090f0b}
+.stops{display:flex;margin:17px auto 0;padding:4px;gap:3px;border:1px solid #e9c07b73;border-radius:10px;background:#0c1818ee;box-shadow:0 7px 26px #020a0a8c}
+.stops button{flex:1 0 auto;padding:0 19px;font-size:16px;height:42px;border-radius:6px}
+.stops button:hover{background:#ffffff1a}
+.stops button[aria-pressed=true]{color:#1c241c;background:var(--cream)}
+.stops button:focus:not(:focus-visible){outline:none}
+.exhibits .btn{min-width:196px;background:#ffca78;border-color:#ffe8bd;box-shadow:0 3px #b76923,0 5px 14px #0005;font-size:17px}
+@media(max-width:1330px){
+ .playing .explore{padding:0}.playing .explore span{display:none}
+}
+@media(max-width:1080px){
+ .playing .book{padding:0}.playing .book span{display:none}
+}
+@media(max-width:850px){
+ .playing:not(.touring) nav{gap:5px}
+ .playing:not(.touring) .tool{min-width:36px}
+ .playing:not(.touring) .logo span{display:none}
+ .playing:not(.touring) #cam{right:16px}
+}
+@media(max-width:480px) and (orientation:portrait){
+ .playing:not(.touring) #cam{right:190px}
+}
+@media(max-aspect-ratio:92/100){
+ .stops [data-act=overview]{display:none}
+}
+@media(max-width:620px){
+ .explore,.back{font-size:14px;padding:0 10px;gap:6px}
+ .back{min-width:0}
+ #hq-head{top:27px;right:68px;left:auto;transform:none;letter-spacing:.07em;font-size:10px}
+ #hq-head i{margin:0 3px}
+ .exhibits{bottom:max(24px,env(safe-area-inset-bottom));width:93vw}
+ .stops button{padding:0 7px;font-size:clamp(12px,3.5vw,16px);height:45px}
+ .touring #cam{display:none}
+}
+@media(max-width:375px){
+ .menu .logo span{display:none}
+ #hq-head{display:none}
+ .playing:not(.touring) #cam{right:181px}
+}
+@media(max-height:600px) and (orientation:landscape){
+ .exhibits{bottom:10px}
+ .exhibits .btn{min-height:32px;font-size:14px;padding:6px 12px}
+ .stops{margin-top:8px;padding:2px}
+ .stops button{height:33px;padding:0 11px;font-size:14px}
+ #hq-intro{font-size:20px}
+ #hq-head{top:24px}
+ .touring #cam,.touring #orbitTip{display:none}
+}

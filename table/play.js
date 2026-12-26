@@ -37,6 +37,7 @@ function rules(){
    <h3>Name the CEO</h3><p>Once both sides have a resolution, everyone gets one anonymous guess. A majority naming Jensen fires him on the spot. Otherwise play continues until one side has three resolutions.</p>
    <h3>At the table</h3><p>Choose a pawn or nameplate to nominate. Tap cards to play them. Drag the table to rotate, scroll or pinch to zoom and use the center camera control to reset. Check the book for public votes.</p>
    <p>Play solo against simulated directors or share one device. Keep it facing away from the group during private turns. The deck has five Fire cards and five Pay cards, plus one extra Pay card with five or six players.</p>
+   <h3>Explore HQ</h3><p>Use the compass or press E to visit the exhibits. Pick one and tap it again to try it. Keys 1–3 move between exhibits. Escape returns to the same turn. The exhibits never reveal anyone’s role.</p>
    <p class="fine">Founder Killer is fictional startup satire. Unaffiliated with YC or NVIDIA.</p><button class="btn hot" data-act="close">Back to table</button>`)
 }
 function log(){
@@ -246,8 +247,40 @@ function finish(){
   render('end',g.winner?'Pay package approved':'Jensen fired',summary,btn('again','Play again',()=>start(g.solo,g.roster))+btn('menu','Main menu',intro,'dark'),{end:true})
   sound(victory?[262,330,392,523]:[294,246,196])
 }
+const stops=['jensen','tower','sam']
+function tour(id){
+  const focus=desk.visit(id)
+  const touring=Boolean(focus)
+  document.body.classList.toggle('touring',touring)
+  $('#tour').hidden=!touring
+  $('[data-act=return]').hidden=!touring
+  $('#world').ariaLabel=touring?'3D exhibits. Drag to orbit and tap a model to inspect it.':'3D game table. Drag to rotate. Scroll to zoom.'
+  if(!touring){
+    $('[data-act=explore]').focus({preventScroll:true})
+    return
+  }
+  for(const b of document.querySelectorAll('.stops button'))b.setAttribute('aria-pressed',String(b.dataset.act===focus))
+  $('#hq-intro').hidden=focus!=='overview'
+  const use=$('[data-act=operate]')
+  use.hidden=focus==='overview'
+  use.textContent=desk.hqAction()||''
+  $('[data-act='+focus+']').focus({preventScroll:true})
+}
 function act(a){
   if(!desk)return
+  if(a==='explore')return tour('overview')
+  if(!desk.state.hq&&stops.includes(a))return tour(a)
+  if(desk.state.hq){
+    if(a==='return')return tour(null)
+    if(a==='operate'||(stops.includes(a)&&a===desk.state.hq)){
+      desk.operate()
+      $('[data-act=operate]').textContent=desk.hqAction()||''
+      sound([392,523])
+      return
+    }
+    if(a==='overview'||stops.includes(a))return tour(a)
+    if(!['plus','minus','reset','audio'].includes(a))return
+  }
   if(a==='plus'||a==='minus')return desk.zoom(a==='plus'?.87:1.15)
   if(a==='reset')return desk.reset()
   if(a==='audio'){voice=!voice;audioIcon();sound([293,392]);return}
@@ -265,11 +298,16 @@ function act(a){
 document.addEventListener('click',e=>{const a=e.target.closest('[data-act]');if(a&&a.isConnected&&!a.disabled)act(a.dataset.act)})
 window.addEventListener('keydown',e=>{
   if(modal.open||e.ctrlKey||e.metaKey||e.altKey)return
+  if(!e.repeat&&e.key.toLowerCase()==='e')return act(desk?.state.hq?'return':'explore')
+  if(desk?.state.hq){
+    if(e.key==='Escape')return act('return')
+    if(/^[123]$/.test(e.key))return tour(stops[Number(e.key)-1])
+  }
   if(e.key==='0')desk?.reset()
   if(e.key.startsWith('Arrow')){e.preventDefault();desk?.nudge(e.key)}
   if(e.key==='+'||e.key==='=')desk?.zoom(.89)
   if(e.key==='-')desk?.zoom(1.12)
-  if(/^[1-9]$/.test(e.key))actions['pick'+(Number(e.key)-1)]?.()
+  if(!desk?.state.hq&&/^[1-9]$/.test(e.key))actions['pick'+(Number(e.key)-1)]?.()
 })
 audioIcon();$('[data-act=log]').innerHTML=book
 Promise.all(['Anton','Plex','Space'].map(f=>document.fonts.load('32px '+f))).catch(()=>{}).then(()=>{desk=makeTable($('#world'),act);intro()})
