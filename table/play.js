@@ -56,7 +56,10 @@ function rules(){
    <h3>Elect a finance chief</h3><p>The chair nominates a CFO. The last elected CFO can still vote and take the chair, but can’t be nominated again until someone else is elected. Everyone votes. More than half must vote Yes. Two rejections in a row put the top motion straight onto the board.</p>
    <h3>Sign or switch</h3><p>The chair privately reads two motions, recommends one and announces what it says. They may lie. The CFO sees the announcement and the sealed backs. They can sign the recommendation or switch to the other motion. The unused motion stays secret.</p>
    <h3>Name the CEO</h3><p>Once both sides have a resolution, everyone gets one anonymous guess. Pick someone other than yourself. A majority naming Jensen fires him on the spot. Otherwise play continues until one side has three resolutions.</p>
-   <h3>At the table</h3><p>Choose a pawn or nameplate to nominate. Tap cards to play them. Drag the table to rotate, scroll or pinch to zoom and use the center camera control to reset. Open Vote history to review meetings or compare directors in the voting grid.</p>
+   <h3>At the table</h3><p>Choose a pawn or nameplate to nominate. On phones, Browse seats shows one name at a time. Use the arrows to change your pick before you confirm it. Tap cards to play them.</p>
+   <p>Drag the table to rotate, scroll or pinch to zoom and use the center camera control to reset. Open Vote history to review meetings or compare directors in the voting grid.</p>
+   <h3>Keyboard</h3><p>Tab to a director and use ← or → to move between seats. Press Enter to choose, then confirm your nomination or suspect. Number keys 1–9 and 0 (seat 10) also choose a director. You can ask about votes and inspect revealed roles the same way.</p>
+   <p>Outside the seat controls, arrow keys turn the table. Use + and − to zoom, Home to reset the view and Escape to hide a private card.</p>
    <p>Play solo against simulated directors or share one device. Keep it facing away from the group during private turns. The deck has five Fire cards and five Pay cards, plus one extra Pay card with five or six players.</p>
    <h3>Read the room</h3><p>In solo play, tap another pawn after the count to hear that director defend their vote. They can bluff. If a signed recommendation contradicts the claim, the chair lied. If the CFO switched, nobody else can verify what the chair offered.</p>
    <h3>Private roles</h3><p>Pawn colors identify seats. Your card and seal show your allegiance. Founders can match the smaller pawns in their folio to the CEO and other allies. Use My role to check your card in solo play or on your private turn. Hide it before handing over a shared device. Everyone’s seals appear together at the end.</p>
@@ -179,13 +182,19 @@ function intro(){
 function seatLabel(n){
   return n.normalize('NFKC').replace(/\p{Default_Ignorable_Code_Point}/gu,'').replace(/\s+/gu,' ').trim().toUpperCase()
 }
-function setup(solo){
+function setup(solo,restore){
   lastMode=solo
   const customNames=solo?soloNames:sharedNames
   const names=Array.from({length:baseCount},(_,i)=>`<label><span style="background:${['#d69838','#3a7991','#bc3320','#e8d8ac','#6653a8','#428660','#b54e79','#62707c','#df7e36','#80a1a5'][i]}"></span><input required autocomplete="off" maxlength="12" value="${xml(customNames[i])}" aria-label="Seat ${i+1}" ${solo&&i?'disabled':''}>${solo?(i?'CPU':'You'):String(i+1).padStart(2,'0')}</label>`).join('')
   popup(solo?'Solo table':'Pass & play',`<p>${solo?'Take the chair against '+(baseCount-1)+' simulated directors.':'Enter names in seating order. Pass one device for private ballots.'}</p>
-    <div class="adjust">Directors <button class="tool" data-act="less" aria-label="Remove seat" ${baseCount<=5?'disabled':''}>−</button><b>${baseCount}</b><button class="tool" data-act="more" aria-label="Add seat" ${baseCount>=10?'disabled':''}>+</button></div>
+    <div class="adjust">Directors <button class="tool" data-act="less" aria-label="Remove seat" ${baseCount<=5?'disabled':''}>−</button><b tabindex="-1" aria-label="${baseCount} directors">${baseCount}</b><button class="tool" data-act="more" aria-label="Add seat" ${baseCount>=10?'disabled':''}>+</button></div>
     <form id="lineup"><div id="names">${names}</div><small role="alert"></small><button type="submit" class="btn hot">Deal roles ${next}</button></form>`)
+  if(restore){
+    const button=modal.querySelector('[data-act='+restore+']')
+    const target=button.disabled?modal.querySelector('.adjust b'):button
+    target.focus({preventScroll:true})
+    target.scrollIntoView({block:'nearest'})
+  }
   $('#lineup').onsubmit=e=>{
     e.preventDefault();saveNames()
     const roster=customNames.slice(0,baseCount)
@@ -218,6 +227,44 @@ function btn(key,title,fn,kind='hot'){
   actions[key]=fn
   return `<button data-act="${key}" class="btn ${kind}">${title}</button>`
 }
+// Only one seat belongs to the tab order. The other buttons stay available
+// to assistive technology without covering the 3D pieces when focused.
+function seatArrow(direction){
+  const prev=direction<0
+  return `<button class="stepSeat" data-cycle="${direction}" aria-label="${prev?'Previous':'Next'} director" tabindex="-1">${icon(prev?'m15 5-7 7 7 7':'m9 5 7 7-7 7')}</button>`
+}
+function seatKeys(seats,verb,select,selected=null){
+  const buttons=seats.map(i=>{
+    const key=(verb==='Inspect'?'inspect':'pick')+i
+    actions[key]=()=>select(i)
+    const order=i===(selected??seats[0])?0:-1
+    return `<button class="btn seatKey" data-act="${key}" tabindex="${order}" aria-keyshortcuts="${(i+1)%10}" aria-label="${verb} ${name(i)}, seat ${i+1}"><span>${String(i+1).padStart(2,'0')}</span>${verb==='Choose'?'':verb+' '}${name(i)}</button>`
+  })
+  const browse=verb==='Choose'&&selected===null?'<button class="browse" tabindex="-1">Browse seats</button>':''
+  return `<div class="keys" role="toolbar" aria-label="Directors, use left and right arrows">${seatArrow(-1)}${buttons.join('')}${seatArrow(1)}</div>${browse}`
+}
+const confirmation=button=>button?seatArrow(-1)+button+seatArrow(1):''
+function focusSeat(el){
+  const list=hud.querySelectorAll('.seatKey')
+  for(const item of list)item.tabIndex=item===el?0:-1
+  el.focus({preventScroll:true})
+}
+function cycleSeat(direction,revise=false){
+  const seats=[...hud.querySelectorAll('.seatKey')]
+  const i=seats.findIndex(el=>el.tabIndex===0)
+  const target=seats[(i+direction+seats.length)%seats.length]
+  if(revise)act(target.dataset.act)
+  else focusSeat(target)
+}
+// Keep the current director focused while tapping either side of the picker.
+hud.addEventListener('pointerdown',e=>{if(e.target.closest('.stepSeat'))e.preventDefault()})
+hud.addEventListener('click',e=>{
+  const step=e.target.closest('.stepSeat')
+  if(step)cycleSeat(+step.dataset.cycle,!step.closest('.keys'))
+  if(e.target.closest('.browse'))cycleSeat(0)
+})
+hud.addEventListener('focusin',e=>desk?.focusPiece(e.target.dataset.act))
+hud.addEventListener('focusout',()=>desk?.focusPiece())
 function players(opts){
   return g.seats.map(i=>{
     const chair=i===g.chair,chief=i===g.nominee,you=g.solo&&i===0
@@ -248,7 +295,7 @@ function render(id,title,desc,controls,opts={}){
   const list=players(opts)
   const rounds=1+g.history.filter(h=>h.kind==='election').length-(['rollcall','recommend','review','signed','inquiry','finding','end'].includes(g.phase)?1:0)
   const canCheck=(g.solo||privateTurns.has(id))&&!['role','peek','inspect','end','transfer'].includes(id)
-  const top=canCheck?`<button data-act="mine" aria-label="My role">${name(currentPlayer)} · My role</button>`:`<span>Table of ${list.length}</span>`
+  const top=canCheck?`<button data-act="mine" aria-label="My role"><span>${name(currentPlayer)} · </span>My role</button>`:`<span>Table of ${list.length}</span>`
   const tally=opts.tally
   const counting=tally&&!tally.sealed&&!tally.done
   const blocked=g.failed+'/2 blocked'
@@ -334,10 +381,10 @@ function nominate(selected=null){
   if(g.solo&&g.chair!==0){R.nominate(g,bot(g.chair).nominate());return election()}
   const chair=g.solo?'You’re chair':name(g.chair)+' is chair'
   const options=R.eligible(g)
-  const keys=options.map(i=>btn('pick'+i,name(i),()=>nominate(i),'seatKey')).join('')
+  const keys=seatKeys(options,'Choose',nominate,selected)
   const call=selected===null?'':btn('nominate','Nominate '+name(selected),()=>{R.nominate(g,selected);election()})
   render('nominate',chair+' · Pick a CFO',selected===null?'Choose a pawn to propose a finance chief. The board will vote on your pick.':'Choose another pawn or put this nomination to a vote.',
-    `<div class="keys">${keys}</div>${call}`,{available:options,selected})
+    keys+confirmation(call),{available:options,selected})
 }
 function election(){
   actions={}
@@ -452,8 +499,7 @@ function rollcall(){
       hud.querySelector('.cue p').innerHTML=key?`${who} “${statements[i]}”`:prompt
       for(const button of hud.querySelectorAll('.seatKey'))button.setAttribute('aria-pressed',String(button.dataset.act===key))
     }
-    const voters=g.seats.slice(1).map(i=>btn('pick'+i,'Ask '+name(i),()=>ask(i),'seatKey')).join('')
-    controls+='<div class="keys">'+voters+'</div>'
+    controls+=seatKeys(g.seats.slice(1),'Ask',ask)
   }
   const verdict=passed?' elected':yes===no?' rejected on a tie':' rejected'
   const split=`<span class="split"><b class="green">${yes} Yes</b> · <b class="red">${no} No</b></span>`
@@ -503,14 +549,14 @@ function advance(){
 function guess(i,chosen=null){
   actions={};currentPlayer=i
   const opts=g.seats.filter(j=>i!==j)
-  const picks=opts.map(j=>btn('pick'+j,name(j),()=>guess(i,j),'seatKey')).join('')
+  const picks=seatKeys(opts,'Choose',j=>guess(i,j),chosen)
   const controls=chosen===null?'':btn('suspect','Name '+name(chosen),()=>{
     R.accuse(g,chosen)
     if(g.solo)while(g.phase==='inquiry')R.accuse(g,bot(g.votes.length).accuse())
     if(g.phase==='inquiry')return transfer(g.votes.length,'CEO inquiry',()=>guess(g.votes.length))
     finding()
   })
-  render('guess',name(i)+' · Name the CEO','Choose a suspect’s pawn. Only the totals will become public.',`<div class="keys">${picks}</div>${controls}`,{available:opts,hunt:true,selected:chosen})
+  render('guess',name(i)+' · Name the CEO','Choose a suspect’s pawn. Only the totals will become public.',picks+confirmation(controls),{available:opts,hunt:true,selected:chosen})
 }
 function finding(){
   actions={}
@@ -522,12 +568,17 @@ function finish(){
   const victory=(g.roles[0]>0)===Boolean(g.winner)
   const ceo=g.roles.indexOf(2)
   const summary=(g.solo?(victory?'You won. ':'You lost. '):'')+name(ceo)+' was Jensen. '+(g.winner?'The Founders secure $50B.':'The Fascists take the board.')
-  const inspect=g.seats.map(i=>btn('inspect'+i,'Inspect '+name(i),()=>{
+  const inspect=seatKeys(g.seats,'Inspect',i=>{
     const back=resumeTurn
+    const keyboard=document.activeElement?.classList.contains('seatKey')
+    const close=()=>{
+      back()
+      if(keyboard)focusSeat(hud.querySelector('[data-act=inspect'+i+']'))
+    }
     actions={}
-    render('inspect',name(i)+' · '+R.titles[g.roles[i]],['Wanted Jensen fired.','Backed the pay package.','Jensen held this seat.'][g.roles[i]],btn('hide','Back to results',back),identity(i,'hide'))
-  },'seatKey')).join('')
-  render('end',g.winner?'Pay package approved':'Jensen fired',summary+' Tap a pawn to see its role.',btn('again','Play again',()=>start(g.solo,g.roster))+btn('menu','Main menu',intro,'dark')+'<div class="keys">'+inspect+'</div>',{end:true})
+    render('inspect',name(i)+' · '+R.titles[g.roles[i]],['Wanted Jensen fired.','Backed the pay package.','Jensen held this seat.'][g.roles[i]],btn('hide','Back to results',close),identity(i,'hide'))
+  })
+  render('end',g.winner?'Pay package approved':'Jensen fired',summary+' Tap a pawn to see its role.',btn('again','Play again',()=>start(g.solo,g.roster))+btn('menu','Main menu',intro,'dark')+inspect,{end:true})
   effects.cue(g.winner?'paid':'fired')
 }
 const stops=['jensen','tower','sam']
@@ -577,7 +628,7 @@ function act(a){
   if(a==='mine'&&g){effects.cue('paper');return recall()}
   if(a==='home')return !g||activePhase==='end'?intro():popup('Leave this table?','<p>This ends the match and clears all secret roles.</p><div class="row"><button data-act="close" class="btn hot">Stay</button><button data-act="quit" class="btn dark">Leave</button></div>')
   if(a==='quit'){modal.close();return intro()}
-  if(a==='more'||a==='less'){saveNames();baseCount=Math.min(10,Math.max(5,baseCount+(a==='more'?1:-1)));return setup(lastMode)}
+  if(a==='more'||a==='less'){saveNames();baseCount=Math.min(10,Math.max(5,baseCount+(a==='more'?1:-1)));return setup(lastMode,a)}
   if(a==='solo'||a==='local'){effects.cue('paper');return setup(a==='solo')}
   if(!actions[a])return
   if(a.startsWith('pick'))effects.cue('pawn')
@@ -585,8 +636,22 @@ function act(a){
   else if(!['again','show','menu'].includes(a))effects.cue('paper')
   actions[a]()
 }
-document.addEventListener('click',e=>{const a=e.target.closest('[data-act]');if(a&&a.isConnected&&!a.disabled)act(a.dataset.act)})
+function chooseByKey(action){
+  if(activePhase==='rollcall')desk.finishCount()
+  const seat=hud.querySelector('[data-act='+action+']')
+  if(!seat)return
+  focusSeat(seat)
+  act(action)
+  hud.querySelector('[data-act=nominate],[data-act=suspect],[data-act=continue]')?.focus({preventScroll:true})
+}
+document.addEventListener('click',e=>{
+  const a=e.target.closest('[data-act]')
+  if(!a?.isConnected||a.disabled)return
+  if(a.classList.contains('seatKey'))return chooseByKey(a.dataset.act)
+  act(a.dataset.act)
+})
 window.addEventListener('keydown',e=>{
+  if(e.repeat&&(e.key==='Enter'||e.key===' ')&&e.target.tagName==='BUTTON'){e.preventDefault();return}
   if(modal.open||e.ctrlKey||e.metaKey||e.altKey)return
   if(!e.repeat&&e.key.toLowerCase()==='e')return act(desk?.state.hq?'return':'explore')
   if(desk?.state.hq){
@@ -596,13 +661,25 @@ window.addEventListener('keydown',e=>{
   if(e.key==='Escape'&&!desk?.state.hq){
     if(actions.hide)return act('hide')
     if(activePhase==='role')return act('ready')
+    if(e.target.closest?.('.keys')&&(g.solo||!privateTurns.has(activePhase)))return hud.querySelector('h2').focus({preventScroll:true})
     return coverSharedTurn()
   }
-  if(e.key==='0')desk?.reset()
+  if(e.target.classList?.contains('seatKey')&&['ArrowLeft','ArrowRight'].includes(e.key)){
+    e.preventDefault()
+    cycleSeat(e.key==='ArrowLeft'?-1:1)
+    return
+  }
+  if(!desk?.state.hq&&/^\d$/.test(e.key)){
+    const action=(activePhase==='end'?'inspect':'pick')+((Number(e.key)+9)%10)
+    if(actions[action]){
+      if(!e.repeat)chooseByKey(action)
+      return
+    }
+  }
+  if(e.key==='0'||e.key==='Home'){e.preventDefault();desk?.reset()}
   if(e.key.startsWith('Arrow')){e.preventDefault();desk?.nudge(e.key)}
   if(e.key==='+'||e.key==='=')desk?.zoom(.89)
   if(e.key==='-')desk?.zoom(1.12)
-  if(!e.repeat&&!desk?.state.hq&&/^[1-9]$/.test(e.key))act('pick'+(Number(e.key)-1))
 })
 audioIcon();$('[data-act=log]').innerHTML=book
 Promise.all(['Anton','Plex','Space'].map(f=>document.fonts.load('32px '+f))).catch(()=>{}).then(()=>{desk=makeTable($('#world'),act);intro()})

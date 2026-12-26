@@ -409,7 +409,12 @@ function makeTable(canvas,notify){
   const coins=group(base)
   for(let k=0;k<5;k++)coin(coins,1.38+.025*k,.111*k,2.093+.017*k,brass,.94)
   coin(coins,1.87,.006,3.07,brass,.93)
-  let live=null,started=performance.now(),animations=[],dealtAt=null,countFrame=null
+  let live=null,started=performance.now(),animations=[],dealtAt=null,countFrame=null,focusKey=null
+  function focusPiece(key=null){
+    if(focusKey===key)return
+    focusKey=key
+    invalidate()
+  }
   const playerColors=['#d69838','#3a7991','#bc3320','#e8d8ac','#40336d','#428660','#b54e79','#242632','#df7e36','#80a1a5']
   const drop=(o,h,delay=0,flip=0)=>{
     animations.push({o,h,delay,flip,y:o.position.y,angle:o.rotation.x})
@@ -450,6 +455,13 @@ function makeTable(canvas,notify){
     const name=player.name.toUpperCase()
     const texkey='seat:'+name+':'+display+':'+accent+':'
     const figure=pawn(p,0,0,playerColors[index],.86,player.revealed,true)
+    if(player.choice||player.revealed!==undefined){
+      const ring=mesh(p,get(geo,'focusRing',()=>new T.TorusGeometry(.72,.06,8,48)),
+        get(cache,'keyFocus',()=>new T.MeshBasicMaterial({color:'#ffefae'})),0,.052,0,false)
+      ring.rotation.x=-pi/2
+      p.userData.keyFocus=ring
+      ring.visible=false
+    }
     const plate=group(p,0,.08,.814)
     plate.rotation.x=plateAngle
     slab(plate,0,.002,0,2.217,.19,.861,.069,'#38211a',.038)
@@ -724,6 +736,9 @@ function makeTable(canvas,notify){
       }
     }
     const pts=positions(n,mobile),roll=model.tally?[]:null
+    const back=pts.reduce((a,b)=>a[1]<b[1]?a:b)
+    const front=pts.reduce((a,b)=>a[1]>b[1]?a:b)
+    boardEdges=[[back[1]-.15,1.58*back[2]],[front[1]+1.29*front[2],.065]]
     model.players.forEach((info,i)=>labels(dynamic,info,...pts[i],i,roll))
     if(roll)countFrame=makeCounter(board,model,roll)
     const pile=stack(dynamic,-7.96,-.56,1.89,2.65,Math.max(1,model.left),.095)
@@ -758,7 +773,7 @@ function makeTable(canvas,notify){
     // A hidden tab may suspend animation frames. Cover the old canvas
     // synchronously until a complete replacement frame has been presented.
     if(view.cover)canvas.style.visibility='hidden'
-    live=view;state.view='play';dynamic.visible=true;base.visible=false
+    live=view;focusKey=null;state.view='play';dynamic.visible=true;base.visible=false
     props.position.x=1.12
     const lastYaw=state.yaw
     if(!state.playing){state.playing=true;dealtAt=performance.now();reset()}
@@ -813,10 +828,12 @@ function makeTable(canvas,notify){
     }
     if(!busy)animations=[]
     for(const o of interactive){
+      const focused=focusKey===o.userData.do
+      if(o.userData.keyFocus)o.userData.keyFocus.visible=focused
       const it=o.userData.lift
       if(!it||animations.some(a=>a.o===it))continue
       const held=!still&&drag?.held===o&&!drag.moved
-      const elevation=held ? .32 : o===hover ? .19 : 0
+      const elevation=held ? .32 : focused ? .25 : o===hover ? .19 : 0
       const delta=(o.userData.defaultY||0)+elevation-it.position.y
       if(Math.abs(delta)>.002){
         it.position.y+=delta*(still?1:.31)
@@ -828,7 +845,7 @@ function makeTable(canvas,notify){
     return busy
   }
   const state={view:'home',yaw:.035,tilt:.765,zoom:1,width:0,height:0}
-  let w=0,h=0,frame=0,drag,hover=null,dynamic=group(scene)
+  let w=0,h=0,frame=0,drag,hover=null,dynamic=group(scene),boardEdges=null
   const reduce=renderer.cpu?{matches:true}:matchMedia('(prefers-reduced-motion: reduce)')
   const v=new T.Vector3(),cursor=new T.Vector2(),ray=new T.Raycaster()
   // Keep the rendered pose separate from the destination. Grabbing the
@@ -894,6 +911,32 @@ function makeTable(canvas,notify){
     if(travel)Object.assign(state,pose)
     travel=null
   }
+  // Fit the resting view between the actual status strip and prompt. A
+  // wrapped name may add a line on a small phone. First shift the lens,
+  // only moving back if the available vertical space is too small.
+  const status=document.querySelector('#status'),hud=document.querySelector('#hud')
+  let headroom=0,footroom=0
+  function measure(){
+    if(!live||state.hq)return
+    headroom=status.getBoundingClientRect().bottom+6
+    footroom=h-hud.getBoundingClientRect().top+7
+    invalidate()
+  }
+  function fitTable(room,phone){
+    if(!boardEdges||live?.cards?.[0]?.seat!=null||!footroom||(w>960&&h>600))return [room,0]
+    const scale=.5/Math.tan(17.5*pi/180)
+    const angle=.945+(phone?.087:0),s=Math.sin(angle),c=Math.cos(angle)
+    const top=headroom,bottom=Math.max(top+h*.3,h-footroom)
+    const project=([z,y])=>{
+      z-=phone?1.21:.77;y-=.1
+      return h*(.5+scale*(z*s-y*c)/(room*scale-z*c-y*s))
+    }
+    const [back,front]=boardEdges
+    const span=project(front)-project(back)
+    if(span>bottom-top)room*=span/(bottom-top)
+    const low=project(front)-bottom,high=project(back)-top
+    return [room,low>high?(low+high)/2:T.MathUtils.clamp(0,low,high)]
+  }
   function updateCamera(t){
     const f=travel&&!reduce.matches?Math.pow(T.MathUtils.clamp(1-(t-travel.start)/travel.duration,0,1),3):0
     if(!f)travel=null
@@ -906,8 +949,9 @@ function makeTable(canvas,notify){
     // below the toolbar on short screens. Preserve the close-up folio view.
     const safeHeight=boardPhone?(count>6?12.25:9.1)/Math.max(.52,1-230/h):7.92/Math.max(.54,1-137/h)
     const normalHeight=boardPhone?Math.max(8.85/(w/h),count>6?17.4:13.49):Math.max(11.54,15.8/(w/h))
-    const playHeight=live?.cards?.[0]?.seat!=null?normalHeight:Math.max(normalHeight,safeHeight)
+    const baseHeight=live?.cards?.[0]?.seat!=null?normalHeight:Math.max(normalHeight,safeHeight)
     const station=stations[state.hq]
+    const [playHeight,offset]=home||station?[baseHeight,0]:fitTable(baseHeight,boardPhone)
     const a=station?pose.tilt:Math.min(1.545,pose.tilt+portraitTilt())
     const peek=home&&!station?1-T.MathUtils.smootherstep(a,.265,.615):0
     const room=station?Math.max(station.height*(h<600&&w>h?1.23:1),station.width/(w/h)):
@@ -927,6 +971,8 @@ function makeTable(canvas,notify){
       if(progress===1)flight=null
     }
     if(camera.fov!==fov){camera.fov=fov;camera.updateProjectionMatrix()}
+    if(offset)camera.setViewOffset(w,h,0,offset,w,h)
+    else if(camera.view?.enabled)camera.clearViewOffset()
     // A shallow view from the box can see and select the same displays
     // directly. Defer the scenic geometry until someone looks up or visits.
     const away=!!(station||flight)
@@ -979,7 +1025,7 @@ function makeTable(canvas,notify){
     renderer.setPixelRatio(Math.min(1.8,window.devicePixelRatio||1,2030/w))
     renderer.setSize(w,h,false)
     state.width=w;state.height=h
-    if(live)gameBoard(live)
+    if(live){gameBoard(live);measure()}
     if(state.hq==='overview'&&w/h<.92)notify('tower')
     invalidate()
   }
@@ -1002,16 +1048,24 @@ function makeTable(canvas,notify){
   }
   const fingers=new Map()
   const gap=()=>{const [p,q]=[...fingers.values()];return Math.hypot(q.x-p.x,q.y-p.y)||1}
+  function cancelGesture(){
+    fingers.clear()
+    drag=hover=null
+    invalidate()
+  }
+  window.addEventListener('blur',cancelGesture)
+  window.addEventListener('pagehide',cancelGesture)
   canvas.onpointerdown=e=>{
-    if(flight)return
+    if(flight||e.button!==0)return
     stopCamera()
     fingers.set(e.pointerId,{x:e.clientX,y:e.clientY})
-    drag={x:e.clientX,y:e.clientY,a:state.yaw,t:state.tilt,moved:false,held:fingers.size===1?pick(e):null}
+    drag={x:e.clientX,y:e.clientY,a:state.yaw,t:state.tilt,moved:false,
+      threshold:e.pointerType==='touch'?9:5,held:fingers.size===1?pick(e):null}
     canvas.setPointerCapture(e.pointerId)
     invalidate()
   }
   canvas.onpointerup=e=>{
-    fingers.delete(e.pointerId)
+    if(!fingers.delete(e.pointerId))return
     // Lifting a card can move its edge away from the pointer. Keep the
     // original target until release, unless the view or gesture changed.
     const item=drag&&!drag.moved&&!fingers.size?drag.held:null
@@ -1020,7 +1074,7 @@ function makeTable(canvas,notify){
     invalidate()
   }
   canvas.onpointerleave=()=>{hover=null;invalidate()}
-  canvas.onpointercancel=e=>{fingers.delete(e.pointerId);drag=null;invalidate()}
+  canvas.onpointercancel=canvas.onlostpointercapture=e=>{if(fingers.has(e.pointerId))cancelGesture()}
   canvas.onpointermove=e=>{
     if(fingers.has(e.pointerId)){
       const old=fingers.size===2?gap():0
@@ -1029,7 +1083,7 @@ function makeTable(canvas,notify){
     }
     if(drag){
       const x=e.clientX-drag.x,y=e.clientY-drag.y
-      if(Math.hypot(x,y)>5)drag.moved=true
+      if(Math.hypot(x,y)>drag.threshold)drag.moved=true
       if(drag.moved){
         orbit(drag.a-x/w*2.45,drag.t+y/h*1.68)
         invalidate()
@@ -1083,6 +1137,7 @@ function makeTable(canvas,notify){
     renderer.shadowMap.needsUpdate=true
   }
   const ro=new ResizeObserver(resize);ro.observe(canvas)
+  const ui=new ResizeObserver(measure);ui.observe(hud);ui.observe(status)
   resize();home()
   function nudge(key){
     if(key==='ArrowRight')state.yaw+=.16
@@ -1092,5 +1147,5 @@ function makeTable(canvas,notify){
     orbit(state.yaw,state.tilt)
     glide(210)
   }
-  return {home,reset,zoom,toScreen,state,interactive,change,nudge,visit,operate,speaker,finishCount,hqAction:()=>hq?.action(state.hq)}
+  return {home,reset,zoom,toScreen,state,interactive,change,nudge,visit,operate,speaker,finishCount,focusPiece,hqAction:()=>hq?.action(state.hq)}
 }
