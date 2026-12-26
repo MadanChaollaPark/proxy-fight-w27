@@ -143,6 +143,14 @@ const Print=(()=>{
   }
   function wood(){
     return print(1024,1024,'#513125',({c,r,fill})=>{
+      for(let j=0;j<5;j++){
+        const y=j*205,g=c.createLinearGradient(0,y,0,y+205)
+        g.addColorStop(0,'#130a0955')
+        g.addColorStop(.24,'#ffb76d0c')
+        g.addColorStop(.68,'#ff9d5400')
+        g.addColorStop(1,'#16080830')
+        fill(0,y,1024,205,g)
+      }
       for(let j=0;j<7200;j++){
         const y=r()*1024
         c.beginPath()
@@ -156,11 +164,21 @@ const Print=(()=>{
     },7)
   }
   function mat(){
-    return print(1944,1296,'#15483f',({c,w,h,r,box,circle,path,fill,text})=>{
+    return print(1944,1296,'#15483f',({c,w,h,r,circle,path,fill})=>{
+      const pool=c.createRadialGradient(840,478,92,900,567,1110)
+      pool.addColorStop(0,'#1b554a');pool.addColorStop(.56,'#154a40');pool.addColorStop(1,'#0c322c')
+      fill(0,0,w,h,pool)
       for(let j=0;j<32000;j++){
         const x=r()*w,y=r()*h
-        path([x,y,x+4*r()-2,y+3],r()<.5?'#94b29a1d':'#061a1b44',.7)
+        path([x,y,x+4*r()-2,y+3],r()<.5?'#94b29a2c':'#061a1b55',.9)
       }
+      c.save()
+      c.lineCap='round';c.setLineDash([7,6])
+      for(const [dy,color] of [[1.8,'#031513'],[0,'#608070']]){
+        c.beginPath();c.roundRect(12,12+dy,w-24,h-24,104)
+        c.lineWidth=2.2;c.strokeStyle=color;c.stroke()
+      }
+      c.restore()
       for(const [inset,line] of [[29,2.7],[39,1.4],[68,1]]){
         c.beginPath();c.roundRect(inset,inset,w-inset*2,h-inset*2,116-inset)
         c.lineWidth=line;c.strokeStyle='#cba06299';c.stroke()
@@ -174,7 +192,24 @@ const Print=(()=>{
           circle(x+(p+100)*s,y+(-13+k*6)*t,4,'#b6965f')
         }
       }
-    },22)
+    },14)
+  }
+  function espresso(){
+    return print(384,384,'#3a1409',({c,circle,r})=>{
+      const g=c.createRadialGradient(170,172,10,192,192,192)
+      for(const [t,col] of [[0,'#210a07'],[.66,'#361208'],[.85,'#6d2d0c'],[.94,'#d07b32'],[1,'#57210a']])g.addColorStop(t,col)
+      circle(192,192,192,g)
+      for(let i=0;i<36;i++){
+        const a=r()*Math.PI*2,rad=158+r()*26
+        c.beginPath();c.arc(192+r()*5,192+r()*4,rad,a,a+.2+r()*1.2)
+        c.lineWidth=.8+r()*3;c.strokeStyle=i%2?'#ffe89d66':'#431b0a77';c.stroke()
+      }
+      for(let j=0;j<510;j++){
+        const a=r()*Math.PI*2,t=181-(.5+.5*Math.cos(a*3.0))*r()**3*26
+        const x=192+Math.cos(a)*t,y=192+Math.sin(a)*t,rad=.4+r()**5*4.2
+        circle(x,y,rad,'#ffda93ae');circle(x,y-.5,rad*.75,'#5f250ace')
+      }
+    },5)
   }
   function documentPage(){
     return print(700,950,'#dcc59f',({c,r,fill,text,box})=>{
@@ -186,5 +221,5 @@ const Print=(()=>{
       box(-245,-66,490,132,'#aa3321',8);text('CONFIDENTIAL',0,0,78,'#a63625','Anton')
     },15)
   }
-  return {ink,night,bone,red,sea,gold,print,cover,card,wood,mat,documentPage}
+  return {ink,night,bone,red,sea,gold,print,cover,card,wood,mat,espresso,documentPage}
 })()

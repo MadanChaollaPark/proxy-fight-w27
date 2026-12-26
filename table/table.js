@@ -9,19 +9,46 @@ function makeTable(canvas,notify){
   renderer.shadowMap.enabled=true
   renderer.shadowMap.type=T.PCFSoftShadowMap
   renderer.shadowMap.autoUpdate=false
-  const scene=new T.Scene(),camera=new T.PerspectiveCamera(32,1,.25,94)
+  const scene=new T.Scene(),camera=new T.PerspectiveCamera(35,1,.32,94)
   const cache=new Map(),geo=new Map(),textures=new Map(),interactive=[]
   const get=(m,k,fn)=>{if(!m.has(k))m.set(k,fn());return m.get(k)}
-  const env=new T.CubeTexture(Array.from({length:6},(_,i)=>{
-    const can=document.createElement('canvas');can.width=can.height=128
-    const c=can.getContext('2d'),g=c.createLinearGradient(0,0,0,128)
-    g.addColorStop(0,'#f6e4c9');g.addColorStop(.35,'#826d4c');g.addColorStop(.61,'#1b1a1b');g.addColorStop(1,'#413424')
-    c.fillStyle=i===2?'#b8b3a5':i===3?'#252928':g;c.fillRect(0,0,128,128)
-    c.fillStyle='#fff6ec'
-    if(i!==3){for(let j=0;j<3;j++)c.fillRect(14+j*18,1,13,69)}
-    return can
-  }))
-  env.colorSpace=T.SRGBColorSpace;env.needsUpdate=true
+  // A large side window and two soft studio strips. The brass reflects the
+  // same room as the lacquer, filtered by the colour of the metal.
+  function studio(brass){
+    const faces=Array.from({length:6},(_,i)=>{
+      const can=document.createElement('canvas');can.width=can.height=128
+      const c=can.getContext('2d'),g=c.createLinearGradient(0,0,0,128)
+      g.addColorStop(0,'#24252a');g.addColorStop(.35,'#484544')
+      g.addColorStop(.51,'#141819');g.addColorStop(.57,'#070b0d');g.addColorStop(.8,'#24352d');g.addColorStop(1,'#131e1a')
+      c.fillStyle=i===2?'#24252a':i===3?'#131e1a':g;c.fillRect(0,0,128,128)
+      const strip=(x,y,w,h,color,blur)=>{
+        c.filter='blur('+blur+'px)';c.fillStyle=color;c.fillRect(x,y,w,h)
+      }
+      if(i===0){
+        strip(14,7,99,56,'#fff5da55',9)
+        strip(21,10,46,49,'#fff7e7',2)
+        strip(72,10,14,49,'#f9e7c3',1.5)
+      }else if(i===1){
+        strip(45,5,17,66,'#c4e4ff',3)
+        strip(70,8,5,56,'#f0f5fe',1)
+      }else if(i===2){
+        strip(66,25,38,70,'#fff3d8',6)
+      }else if(i===5){
+        strip(23,8,87,17,'#ffda9c',3)
+      }else if(i===4){
+        strip(15,21,61,22,'#5f625f',6)
+      }
+      if(brass){
+        c.filter='none';c.globalCompositeOperation='multiply'
+        c.fillStyle='#ffca68';c.fillRect(0,0,128,128)
+      }
+      return can
+    })
+    const env=new T.CubeTexture(faces)
+    env.colorSpace=T.SRGBColorSpace;env.needsUpdate=true
+    return env
+  }
+  const env=studio(false),goldEnv=studio(true)
   function group(parent,x=0,y=0,z=0,angle=0){
     const o=new T.Group()
     parent.add(o);o.position.set(x,y,z);o.rotation.y=angle
@@ -39,9 +66,13 @@ function makeTable(canvas,notify){
     if(typeof c!=='string')return c
     return get(cache,c,()=>{
       const shiny=c.startsWith('*'),metal=c.startsWith('+')
-      const m=new T.MeshPhongMaterial({color:metal||shiny?c.slice(1):c,shininess:metal?55:shiny?43:12,
-        specular:metal?0xd9c3a7:shiny?0x776555:0x0d0d0d})
-      if(metal||shiny){m.envMap=env;m.combine=T.MixOperation;m.reflectivity=metal?.39:.097}
+      const m=new T.MeshPhongMaterial({color:metal||shiny?c.slice(1):c,shininess:metal?90:shiny?82:16,
+        specular:metal?0xffd181:shiny?0x72675d:0x11100f})
+      if(metal||shiny){
+        m.envMap=metal?goldEnv:env
+        m.combine=metal?T.MixOperation:T.AddOperation
+        m.reflectivity=metal?.52:.17
+      }
       return m
     })
   }
@@ -68,6 +99,59 @@ function makeTable(canvas,notify){
     })
     return mesh(g,geom,m,x,y,z)
   }
+  // Penumbrae widen with the gap between the object and the table. Project
+  // the surface normal into light space to compare depths on the same plane.
+  const plateAngle=.29
+  function tableShadows(shader){
+    const s=key.shadow.camera
+    const angle=shader.defines?.BADGE?plateAngle:0
+    const normal=new T.Vector3(0,Math.cos(angle),Math.sin(angle))
+    const light=key.position.clone().normalize()
+    const right=new T.Vector3(light.z,0,-light.x).normalize()
+    const up=new T.Vector3().crossVectors(light,right)
+    const slope=v=>(normal.dot(v)/normal.dot(light)).toFixed(6)
+    const hook='#include <shadowmap_pars_fragment>'
+    shader.fragmentShader=shader.fragmentShader.replace(hook,`${hook}
+      #ifdef USE_SHADOWMAP
+        float readDepth(sampler2D depths, vec2 uv) {
+          #if __VERSION__ >= 300
+            return unpackRGBAToDepth(textureLod(depths,uv,0.));
+          #else
+            return unpackRGBAToDepth(texture2D(depths,uv));
+          #endif
+        }
+        float tabletopShadow(sampler2D depths, vec2 mapSize, float bias, float radius, vec4 coord) {
+          vec3 p=coord.xyz/coord.w;
+          if (any(lessThan(p,vec3(0.))) || any(greaterThan(p,vec3(1.)))) return 1.;
+          const vec2 scale=1./vec2(${(s.right-s.left).toFixed(2)},${(s.top-s.bottom).toFixed(2)});
+          const float rangeZ=${(s.far-s.near).toFixed(2)};
+          const vec2 slope=vec2(${slope(right)},${slope(up)});
+          float center=(p.z+bias)*rangeZ-.008;
+          // Rotate a small disk per pixel to break up bands along long edges.
+          float theta=6.283185*fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+          vec2 dir=vec2(cos(theta),sin(theta));
+          const mat2 turn=mat2(-.737369,.67549,-.67549,-.737369);
+          float gap=0.;
+          for(int i=0;i<7;i++) {
+            vec2 d=dir*(.023*float(i));
+            float z=rangeZ*readDepth(depths,p.xy+d*scale);
+            gap=max(gap,center+dot(slope,d)-z);
+            dir=turn*dir;
+          }
+          if(gap<=0.)return 1.;
+          float width=clamp(.136*gap,.014,.24);
+          float lit=0.;
+          for(int i=0;i<16;i++) {
+            vec2 d=dir*width*sqrt((float(i)+.5)/16.);
+            lit+=step((center+dot(slope,d))/rangeZ,readDepth(depths,p.xy+d*scale));
+            dir=turn*dir;
+          }
+          return lit/16.;
+        }
+        #define getShadow tabletopShadow
+      #endif
+    `)
+  }
   function face(g,x,y,z,w,d,r,key,make,back=false){
     const geometry=get(geo,['face',w,d,r].join('/'),()=>{
       const f=new T.ShapeGeometry(outline(w,d,r),8)
@@ -75,7 +159,15 @@ function makeTable(canvas,notify){
       for(let k=0;k<position.count;k++)uv.setXY(k,position.getX(k)/w+.5,position.getY(k)/d+.5)
       return f
     })
-    const mat=get(cache,'print'+key,()=>new T.MeshPhongMaterial({map:texture(key,make),specular:0x080807,shininess:22}))
+    const mat=get(cache,'print'+key,()=>{
+      const m=new T.MeshPhongMaterial({map:texture(key,make),specular:0x080807,shininess:22})
+      if(key.startsWith('seat:')){
+        m.defines={BADGE:1}
+        m.onBeforeCompile=tableShadows
+      }
+      if(['mat','wood','cover','memo','scoreboard','coverfire','coverpay'].includes(key))m.onBeforeCompile=tableShadows
+      return m
+    })
     const a=mesh(g,geometry,mat,x,y,z,false)
     a.rotation.x=back?pi/2:-pi/2
     return a
@@ -103,7 +195,7 @@ function makeTable(canvas,notify){
     p.rotation.x=-pi/2;p.scale.set(w*1.45,d*1.45,1)
     return p
   }
-  const brass='+#c88b35',satin='*#151b1e'
+  const brass='+#ffb742'
   const sceneBase=group(scene),props=group(scene)
   const surface=group(sceneBase,0,-.21)
   const plank=face(surface,0,0,0,84,68,.1,'wood',Print.wood)
@@ -114,39 +206,61 @@ function makeTable(canvas,notify){
   slab(surface,0,.015,0,19.32,.16,12.92,1.21,'#102720',.05)
   slab(surface,0,.146,0,19.22,.063,12.82,1.17,'#224337',.022)
   face(surface,0,.21,0,19.18,12.78,1.16,'mat',Print.mat)
-  scene.add(new T.HemisphereLight(0xfff3de,0xc6ad97,1.35))
-  const key=new T.DirectionalLight(0xffebd1,1.61)
-  key.position.set(-6.1,11,-4.1);scene.add(key)
+  scene.add(new T.HemisphereLight(0xe6edff,0x8f735a,.89))
+  const key=new T.DirectionalLight(0xffefd9,2.48)
+  key.position.set(-8.2,10,-4.5);scene.add(key)
   key.castShadow=true
   key.shadow.mapSize.set(2048,2048)
   Object.assign(key.shadow.camera,{left:-11,right:11,top:10,bottom:-10,near:.8,far:32})
-  key.shadow.normalBias=.009;key.shadow.bias=-.00017;key.shadow.radius=3
-  const fill=new T.DirectionalLight(0xbfcfde,.68)
-  fill.position.set(4,5,8);scene.add(fill)
-  const warm=new T.PointLight(0xffaa56,22,18,1.9)
-  warm.position.set(-5,5,-6);scene.add(warm)
+  key.shadow.normalBias=.009;key.shadow.bias=-.00017
+  const fill=new T.DirectionalLight(0xc5ddfa,.49)
+  fill.position.set(3,5,8);scene.add(fill)
+  const rim=new T.DirectionalLight(0xffc482,.71)
+  rim.position.set(6,2,-8);scene.add(rim)
+  const warm=new T.PointLight(0xffc680,17,16,2)
+  warm.position.set(-4.5,5.1,-3);scene.add(warm)
   function pawn(parent,x,z,color,size=1){
     const g=group(parent,x,0,z)
     g.scale.setScalar(size)
-    shadow(g,.08,.05,1.25,1.24,.89,.5)
-    shadow(g,.21,.17,1.35,1.38,.35,.5,.007)
+    shadow(g,.01,.01,1.17,1.17,.92,.5)
+    shadow(g,.16,.09,1.37,1.37,.42,.5,.007)
     const lacquer='*'+color
-    lathe(g,0,0,0,[[0,.02],[.49,.02],[.55,.06],[.56,.12],[.55,.17],[.49,.2],[.49,.24],[.46,.27],[.42,.28],[.405,.32],[.415,.35],[.377,.38],[.34,.41],[.268,.54],[.221,.71],[.219,.83],[.246,.88],[.312,.901],[.33,.952],[.301,1.006],[.225,1.027],[.154,1.14],[0,1.14]],lacquer,'pawn')
-    lathe(g,0,0,0,[[.495,.18],[.51,.19],[.51,.235],[.487,.245]],brass,'ring')
-    cylinder(g,0,1.021,0,.275,.04,brass)
-    mesh(g,get(geo,'sphere',()=>new T.SphereGeometry(.363,40,26)),lacquer,0,1.352,0)
+    // Turned foot, two recessed cuts, and a brass ferrule under the head.
+    lathe(g,0,0,0,[
+      [0,.006],[.48,.006],[.527,.038],[.551,.075],[.558,.123],[.544,.163],[.497,.19],
+      [.49,.214],[.502,.247],[.488,.275],[.417,.298],[.403,.316],[.424,.343],[.409,.379],
+      [.369,.397],[.332,.424],[.272,.51],[.218,.665],[.201,.797],[.214,.854],
+      [.243,.884],[.312,.917],[.337,.947],[.332,.973],[.306,.997],[.235,1.014],
+      [.214,1.09],[.171,1.136],[0,1.136]
+    ],lacquer,'pawn')
+    lathe(g,0,0,0,[[.491,.18],[.516,.193],[.517,.225],[.495,.241]],brass,'ring')
+    lathe(g,0,0,0,[[.231,1.002],[.27,1.014],[.274,1.046],[.245,1.071],[.173,1.082]],brass,'collar')
+    mesh(g,get(geo,'sphere',()=>new T.SphereGeometry(.363,48,32)),lacquer,0,1.374,0)
     return g
   }
   function coin(parent,x,y,z,color=brass,size=1){
     const g=group(parent,x,y,z)
     g.scale.setScalar(size)
-    if(!y)shadow(g,.02,.02,1.08,1.05,.68,.5)
-    cylinder(g,0,.055,0,.493,.096,color)
-    lathe(g,0,0,0,[[.48,.094],[.47,.118],[.442,.137],[.42,.137],[.394,.105]],color,'rim')
-    face(g,0,.108,0,.735,.735,.367,'token',()=>Print.print(210,210,'#daa351',({circle,text,rays})=>{
-      circle(105,105,94,'#81521e',4);rays(105,105,74,88,45,'#855014',3)
-      text('Y',105,109,112,'#724017','Anton')
+    if(y<.04)shadow(g,.02,.02,1.08,1.05,.68,.5)
+    // Vertical milled edges catch individual highlights even when stacked.
+    const reeds=get(geo,'coin-edge',()=>{
+      const shape=new T.CylinderGeometry(.49,.49,.066,144,1,true)
+      const p=shape.attributes.position
+      for(let i=0;i<p.count;i++)if((i%145)%2)p.setXYZ(i,p.getX(i)*.981,p.getY(i),p.getZ(i)*.981)
+      const edge=shape.toNonIndexed();edge.computeVertexNormals()
+      return edge
+    })
+    mesh(g,reeds,color,0,.053,0)
+    lathe(g,0,0,0,[[0,0],[.467,0],[.49,.01],[.49,.023],[.475,.025],[.475,.081],[.49,.084],[.49,.095],[.464,.118],[.422,.118],[.4,.098],[0,.098]],color,'rim')
+    const stamp=get(cache,'token',()=>new T.MeshPhongMaterial({
+      map:texture('token',()=>Print.print(256,256,'#e9ac4f',({circle,text,rays})=>{
+        circle(128,128,121,'#74491b',4);circle(128,128,114,'#ffe7a5',2)
+        rays(128,128,90,109,52,'#985417',3);circle(128,128,82,'#8e520e',3)
+        text('Y',128,137,129,'#fff0bc','Anton');text('Y',128,131,129,'#703911','Anton')
+      })),
+      specular:0x755126,shininess:32,envMap:goldEnv,combine:T.AddOperation,reflectivity:.065
     }))
+    mesh(g,get(geo,'stamp',()=>new T.CircleGeometry(.4,56)),stamp,0,.1,0,false).rotation.x=-pi/2
     return g
   }
   function card(parent,x,y,z,w,d,angle,front,back='back',depth=.045,shade=true){
@@ -167,12 +281,16 @@ function makeTable(canvas,notify){
   }
   function coffee(parent,x,z){
     const g=group(parent,x,0,z,-.45)
-    shadow(g,.12,.1,2.5,2.5,.79,.49)
-    lathe(g,0,0,0,[[0,.01],[.7,.01],[.76,.1],[.82,.21],[.922,1.28],[.919,1.326],[.878,1.352],[.838,1.33],[.816,1.21],[.715,.22],[0,.22]],'*#f7e6c4','cup')
-    cylinder(g,0,1.138,0,.825,.069,'*#2d1008')
-    lathe(g,0,0,0,[[.83,1.168],[.82,1.193],[.78,1.179],[.75,1.171]],'#995936','crema')
-    const a=mesh(g,get(geo,'handle',()=>new T.TorusGeometry(.417,.099,12,32)), '*#eadcc0',1,.74,0)
-    a.scale.y=1.08
+    shadow(g,.12,.1,2.27,2.26,.67,.49)
+    shadow(g,0,0,1.53,1.54,.89,.5,.009)
+    const porcelain='*#fff2d6'
+    lathe(g,0,0,0,[[0,.01],[.605,.01],[.63,.022],[.641,.068],[.73,.12],[.801,.24],[.852,.41],[.922,1.28],[.918,1.326],[.897,1.352],[.859,1.355],[.838,1.33],[.816,1.21],[.715,.22],[0,.22]],porcelain,'cup')
+    lathe(g,0,0,0,[[.918,1.196],[.919,1.216],[.916,1.22]],brass,'cup-trim')
+    const coffee=new T.MeshPhongMaterial({map:texture('espresso',Print.espresso),shininess:124,specular:0x4e321a})
+    mesh(g,new T.CircleGeometry(.82,64),coffee,0,1.166,0,false).rotation.x=-pi/2
+    lathe(g,0,0,0,[[.817,1.168],[.807,1.181],[.79,1.169],[.76,1.165]],'*#99532b','crema')
+    const loop=new T.CatmullRomCurve3([[.876,1.104],[1.25,1.081],[1.444,.87],[1.419,.595],[1.17,.382],[.836,.35]].map(([r,h])=>new T.Vector3(r,h,0)))
+    mesh(g,new T.TubeGeometry(loop,32,.098,12),porcelain)
   }
   function pen(g,x,z,angle){
     const f=group(g,x,.115,z,angle)
@@ -195,7 +313,7 @@ function makeTable(canvas,notify){
   }
   function penOnFolder(){
     const f=group(props,8.88,.12,.42,-.23)
-    pen(f,-1.37,1.33,-.299)
+    pen(f,-.79,1.17,-.22)
   }
   decor();penOnFolder()
   coffee(props,7.24,-4.32)
@@ -205,7 +323,7 @@ function makeTable(canvas,notify){
     shadow(g,.19,.18,6.65,7.75,.64,.033)
     shadow(g,.045,.05,6.29,7.48,.91,.023,.007)
     slab(g,0,.02,0,6.14,1.25,7.31,.106,'#172e2c',.039)
-    slab(g,0,.177,0,6.154,.044,7.324,.106,'#bd8540',.01)
+    slab(g,0,.177,0,6.154,.044,7.324,.106,brass,.01)
     slab(g,0,.31,0,6.245,1.059,7.425,.106,'#0a1b1e',.045)
     face(g,0,1.37,0,6.182,7.366,.071,'cover',Print.cover)
     const spine=face(g,0,.819,3.714,6.14,.938,.018,'spine',()=>Print.print(1092,168,'#14262b',({text,box,flame})=>{
@@ -214,6 +332,14 @@ function makeTable(canvas,notify){
       text('KILLER',538,87,99,'#fd552e','Anton','left',403)
       flame(103,82,85,'#fd552e','#14262b');text('W27',986,87,44,'#dfb780')
     }));spine.rotation.x=0
+    // Printed edges stay upright from any seat as the box is orbited.
+    for(const [x,z,heading] of [[0,-3.714,pi],[3.124,0,pi/2],[-3.124,0,-pi/2]]){
+      const edge=spine.clone()
+      edge.rotation.y=heading
+      edge.position.set(x,spine.position.y,z)
+      if(x)edge.scale.x=7.31/6.14
+      g.add(edge)
+    }
     return g
   }
   const lid=gameBox()
@@ -222,11 +348,11 @@ function makeTable(canvas,notify){
   const fireCard=card(fan,3.45,.079,1.22,2.61,3.655,.152,{key:'coverfire',draw:()=>Print.card('FIRE','fire','MOTION  /  01')},'back',.074)
   const payCard=card(fan,5.69,.18,1.54,2.61,3.655,-.194,{key:'coverpay',draw:()=>Print.card('PAY','pay','MOTION  /  02')},'back',.074)
   const scarlet=pawn(base,4.73,-2.51,'#dc3e22',1.27)
-  const cream=pawn(base,5.89,-1.43,'#d6af6e',1.11)
+  const cream=pawn(base,5.89,-1.43,'#eed09a',1.11)
   const onyx=pawn(base,1.426,.49,'#171e27',1.13)
   const coins=group(base)
-  for(let k=0;k<4;k++)coin(coins,1.56+.031*k,0.116*k,2.198+.024*k,brass,.94)
-  coin(coins,2.34,.01,2.96,brass,.93)
+  for(let k=0;k<5;k++)coin(coins,1.38+.025*k,.111*k,2.093+.017*k,brass,.94)
+  coin(coins,1.87,.006,3.07,brass,.93)
   let live=null,started=performance.now(),animations=[],dealtAt=null
   const playerColors=['#d69838','#3a7991','#bc3320','#e8d8ac','#40336d','#428660','#b54e79','#242632','#df7e36','#80a1a5']
   const drop=(o,h,delay=0,flip=0)=>{
@@ -254,9 +380,9 @@ function makeTable(canvas,notify){
       line(Math.ceil(n/2),-4.06,-1)
     }else{
       const side=n>=8?2:1,front=Math.floor((n-side*2)/2),back=n-front-side*2
-      row(front,2.52,front===2?2.25:3.07,.97,-.1)
+      row(front,2.75,front===2?2.25:3.07,.97,-.065)
       for(const dir of [-1,1])for(let j=0;j<side;j++)points.push([dir*5.36,side===1?-.54:-1.86+j*2.96,1.08])
-      row(back,-4.19,back===2?2.19:3.28,1.053,.07)
+      row(back,-4.3,back===2?2.19:3.28,1.053,.04)
     }
     return points
   }
@@ -269,7 +395,7 @@ function makeTable(canvas,notify){
     const texkey='seat:'+name+':'+display+':'+accent+':'+Number(!!player.selected)
     const figure=pawn(p,0,0,playerColors[index],.86)
     const plate=group(p,0,.08,.814)
-    plate.rotation.x=.29
+    plate.rotation.x=plateAngle
     slab(plate,0,.002,0,2.217,.19,.861,.069,'#38211a',.038)
     slab(plate,0,.187,0,2.19,.041,.836,.048,brass,.011)
     face(plate,0,.231,0,2.135,.79,.031,texkey,()=>Type.badge(name,display,accent,player.selected))
@@ -290,6 +416,18 @@ function makeTable(canvas,notify){
       drop(token,1,.08)
     }
   }
+  function socket(board,x,z,side){
+    // A bevel around each recess catches the light at a grazing angle.
+    const rim=get(geo,'socket',()=>{
+      const shape=outline(1.331,1.383,.075)
+      shape.holes.push(outline(1.251,1.314,.041))
+      const frame=new T.ExtrudeGeometry(shape,{
+        depth:.033,bevelThickness:.012,bevelSize:.012,bevelSegments:2,curveSegments:4
+      })
+      return frame.rotateX(-pi/2)
+    })
+    mesh(board,rim,side?'*#398571':'*#be4f32',x,.328,z)
+  }
   function gameBoard(model){
     dynamic.clear()
     animations=[];interactive.length=0;hover=null
@@ -302,14 +440,19 @@ function makeTable(canvas,notify){
     slab(board,0,.171,0,7.59,.052,4.53,.16,brass,.015)
     slab(board,0,.245,0,7.5,.064,4.45,.127,'#091716',.021)
     face(board,0,.315,0,7.464,4.423,.108,'scoreboard',Type.ledger)
-    for(const x of [-3.338,3.338])cylinder(board,x,.323,-1.77,.062,.026,brass)
+    for(const x of [-3.338,3.338]){
+      cylinder(board,x,.324,-1.77,.069,.027,brass,24)
+      box(board,x,.338,-1.77,.098,.006,.018,'#55320b').rotation.y=x*.174
+    }
     for(const side of [0,1]){
-      for(let j=0;j<model.score[side];j++){
+      for(let j=0;j<3;j++){
         const x=(472+j*284-720)/1440*7.464,z=(307+312*side-427)/854*4.423
+        socket(board,x,z,side)
+        if(j>=model.score[side])continue
         const tile=group(board,x,.322,z)
         shadow(tile,.02,.03,1.26,1.33,.75,.03)
-        slab(tile,0,.007,0,1.192,.1,1.254,.044,side?'#315947':'#7c2016',.018)
-        face(tile,0,.108,0,1.171,1.232,.029,'tile'+side,()=>Type.tile(side))
+        slab(tile,0,.007,0,1.192,.15,1.254,.044,side?'*#315947':'*#7c2016',.024)
+        face(tile,0,.159,0,1.158,1.22,.029,'tile'+side,()=>Type.tile(side))
         if(model.land===side&&j===model.score[side]-1)drop(tile,3,35,pi*2)
       }
     }
@@ -325,7 +468,7 @@ function makeTable(canvas,notify){
       for(let i=0;i<count;i++){
         const item=model.cards[i],s=count===1?0:i?1:-1
         const x=s*(size*.58)
-        shadow(dynamic,x+.1,.41,size*1.16,size*1.52,.56,.14,.445)
+        shadow(dynamic,x+.1,.41,size*1.16,size*1.52,.34,.14,.319)
         const hold=group(rack,x,.48,0,-s*.069)
         const a=card(hold,0,.003,0,size,size*1.4,0,item,'back',.056,false)
         a.rotation.order='YXZ'
@@ -382,46 +525,60 @@ function makeTable(canvas,notify){
     state.moving=busy
     return busy
   }
-  const state={view:'home',yaw:-.055,tilt:.86,zoom:1,width:0,height:0}
-  let w=0,h=0,frame=0,previous=0,drag,hover=null,dynamic=group(scene)
+  const state={view:'home',yaw:.035,tilt:.765,zoom:1,width:0,height:0}
+  let w=0,h=0,frame=0,drag,hover=null,dynamic=group(scene)
   const reduce=renderer.cpu?{matches:true}:matchMedia('(prefers-reduced-motion: reduce)')
   const v=new T.Vector3(),cursor=new T.Vector2(),ray=new T.Raycaster()
-  function updateCamera(){
+  // Keep the rendered pose separate from the destination. Grabbing the
+  // board mid-move continues from the precise view underneath the pointer.
+  const pose={yaw:state.yaw,tilt:state.tilt,zoom:1}
+  let travel=null
+  function glide(duration,from=pose){
+    travel=reduce.matches?null:{...from,start:performance.now(),duration}
+    invalidate()
+  }
+  function stopCamera(){
+    if(travel)Object.assign(state,pose)
+    travel=null
+  }
+  function updateCamera(t){
+    const f=travel&&!reduce.matches?Math.pow(T.MathUtils.clamp(1-(t-travel.start)/travel.duration,0,1),3):0
+    if(!f)travel=null
+    for(const k of ['yaw','tilt','zoom'])pose[k]=state[k]+(travel?(travel[k]-state[k])*f:0)
     const narrow=w/h<.8
     const home=state.view==='home'
     const boardPhone=w/h<.86
     const count=live?.players.length||5
-    const playHeight=boardPhone?Math.max(8.85/(w/h),count>6?17.4:13.49):Math.max(11.95,15.8/(w/h))
-    const room=home?(narrow?Math.max(13.3,8.2/(w/h)):Math.max(10.6,15.35/(w/h))):playHeight
-    const d=room/(2*Math.tan(camera.fov*pi/360))*state.zoom
-    const drift=home&&!reduce.matches?Math.pow(Math.max(0,1-(performance.now()-started)/1280),3):0
-    const a=state.tilt-drift*.26,ang=state.yaw+.43*drift
-    const centerY=home?.55:.1,centerZ=home?(narrow?.25:.64):(boardPhone?1.21:.82)
+    const playHeight=boardPhone?Math.max(8.85/(w/h),count>6?17.4:13.49):Math.max(11.54,15.8/(w/h))
+    const room=home?(narrow?Math.max(13.3,8.2/(w/h)):Math.max(10.1,15.9/(w/h))):playHeight
+    const d=room/(2*Math.tan(camera.fov*pi/360))*pose.zoom
+    const a=Math.min(1.545,pose.tilt+portraitTilt()),ang=pose.yaw-(home&&narrow?.089:0)
+    const centerY=home?.55:.1,centerZ=home?(narrow?.25:.56):(boardPhone?1.21:.77)
     camera.position.set(d*Math.cos(a)*Math.sin(ang),centerY+d*Math.sin(a),centerZ+d*Math.cos(a)*Math.cos(ang))
     camera.lookAt(0,centerY,centerZ)
     camera.updateMatrixWorld()
   }
   function draw(t){
     frame=0
-    updateCamera()
+    updateCamera(t)
     const playing=animate(t)
     renderer.render(scene,camera)
-    if(playing||(state.view==='home'&&!reduce.matches&&t-started<1300))invalidate()
+    if(playing||travel)invalidate()
   }
   function invalidate(){if(!frame)frame=requestAnimationFrame(draw)}
   function resize(){
     w=canvas.clientWidth;h=canvas.clientHeight
     if(!w||!h)return
     const mobile=w/h<.8
-    lid.position.set(mobile?-.29:-2.64,.008,mobile?-2.02:-.24)
+    lid.position.set(mobile?-.29:-2.64,.008,mobile?-2.59:-.24)
     lid.scale.setScalar(mobile?.938:1)
-    drawing.position.set(mobile?4.34:2.42,.006,mobile?-3.26:-2.492)
-    scarlet.position.set(mobile?-2.67:4.73,0,mobile?2.15:-2.51)
-    cream.position.set(mobile?3.07:5.93,0,mobile?.22:-1.55)
-    onyx.position.set(mobile?-1.63:1.36,0,mobile?1.99:.49)
+    drawing.position.set(mobile?4.34:2.42,.006,mobile?-3.66:-2.492)
+    scarlet.position.set(mobile?-2.87:4.73,0,mobile?2.18:-2.51)
+    cream.position.set(mobile?3.34:5.93,0,mobile?-.34:-1.55)
+    onyx.position.set(mobile?-1.48:1.27,0,mobile?2.12:.49)
     fan.scale.setScalar(mobile?.79:1)
-    fan.position.set(mobile?-2.62:0,0,mobile?2:0)
-    coins.position.set(mobile?-4.21:0,0,mobile?1.41:0)
+    fan.position.set(mobile?-2.36:0,0,mobile?2:0)
+    coins.position.set(mobile?-3.92:0,0,mobile?1.58:0)
     renderer.shadowMap.needsUpdate=true
     camera.aspect=w/h;camera.updateProjectionMatrix()
     renderer.setPixelRatio(Math.min(1.8,window.devicePixelRatio||1,2030/w))
@@ -447,6 +604,7 @@ function makeTable(canvas,notify){
   const fingers=new Map()
   const gap=()=>{const [p,q]=[...fingers.values()];return Math.hypot(q.x-p.x,q.y-p.y)||1}
   canvas.onpointerdown=e=>{
+    stopCamera()
     fingers.set(e.pointerId,{x:e.clientX,y:e.clientY})
     drag={x:e.clientX,y:e.clientY,a:state.yaw,t:state.tilt,moved:false}
     canvas.setPointerCapture(e.pointerId)
@@ -463,14 +621,14 @@ function makeTable(canvas,notify){
     if(fingers.has(e.pointerId)){
       const old=fingers.size===2?gap():0
       fingers.set(e.pointerId,{x:e.clientX,y:e.clientY})
-      if(old){drag=null;zoom(old/gap());return}
+      if(old){drag=null;zoom(old/gap(),false);return}
     }
     if(drag){
       const x=e.clientX-drag.x,y=e.clientY-drag.y
       if(Math.hypot(x,y)>5)drag.moved=true
       if(drag.moved){
         state.yaw=drag.a-x/w*2.45
-        state.tilt=T.MathUtils.clamp(drag.t+y/h*1.68,.36,1.545)
+        state.tilt=T.MathUtils.clamp(drag.t+y/h*1.68,.36,maxTilt())
         invalidate()
       }
     }else{
@@ -478,13 +636,25 @@ function makeTable(canvas,notify){
       if(hover!==next){hover=next;canvas.style.cursor=next?'pointer':'grab';invalidate()}
     }
   }
-  function zoom(d){state.zoom=T.MathUtils.clamp(state.zoom*d,.53,1.32);invalidate()}
+  function portraitTilt(){
+    if(state.view==='home')return w/h<.8?.115:0
+    return w/h<.86?.087:0
+  }
+  function maxTilt(){return 1.545-portraitTilt()}
+  function zoom(d,smooth=true){
+    state.zoom=T.MathUtils.clamp(state.zoom*d,.53,1.32)
+    if(smooth)glide(180)
+    else invalidate()
+  }
   canvas.onwheel=e=>{e.preventDefault();zoom(Math.exp(Math.sign(e.deltaY)*.072))}
   function reset(){
     const home=state.view==='home'
-    state.yaw=home?-.055:0
-    state.tilt=home?.86:1.032
-    state.zoom=1;invalidate()
+    // Take the shortest path home even after several rotations.
+    const yaw=home?.035:0
+    state.yaw=yaw
+    state.tilt=home?.765:.945
+    state.zoom=1
+    glide(420,{...pose,yaw:yaw+Math.atan2(Math.sin(pose.yaw-yaw),Math.cos(pose.yaw-yaw))})
   }
   function hit(o,action){o.userData.do=action;interactive.push(o);return o}
   function home(){
@@ -498,6 +668,7 @@ function makeTable(canvas,notify){
       obj.position.y=obj.userData.defaultY
     }
     reset()
+    glide(1550,{yaw:.47,tilt:.52,zoom:.9})
     renderer.shadowMap.needsUpdate=true
   }
   const ro=new ResizeObserver(resize);ro.observe(canvas)
@@ -506,8 +677,8 @@ function makeTable(canvas,notify){
     if(key==='ArrowRight')state.yaw+=.16
     if(key==='ArrowLeft')state.yaw-=.16
     if(key==='ArrowDown')state.tilt=Math.max(.36,state.tilt-.1)
-    if(key==='ArrowUp')state.tilt=Math.min(1.545,state.tilt+.1)
-    invalidate()
+    if(key==='ArrowUp')state.tilt=Math.min(maxTilt(),state.tilt+.1)
+    glide(210)
   }
   return {home,reset,zoom,toScreen,state,interactive,change,nudge}
 }
