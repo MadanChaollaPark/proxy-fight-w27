@@ -45,16 +45,24 @@ const Type=(()=>{
   }
   // The same stamped emblem appears on the private credential and the
   // final reveal. The fourth seal belongs to every closed envelope.
-  const enamel=['#c72e19','#006458','#20212b','#9c241a']
-  const foil=['#ffb975','#99e7bf','#f9ca70','#ffd47d']
+  const enamel=['#c72e19','#006458','#20212b','#9c241a','#085142','#982813']
+  const foil=['#ffb975','#99e7bf','#f9ca70','#ffd47d','#9ce6cf','#ffc787']
   function seal(i){
-    return print(384,384,enamel[i],({c,fill,circle,rays,chip,flame,tower,text})=>{
+    return print(384,384,enamel[i],({c,fill,circle,rays,chip,flame,tower,text,path})=>{
       const metal=c.createLinearGradient(27,26,300,355)
       metal.addColorStop(0,'#fffadf');metal.addColorStop(.5,i===2?'#ffda8d':'#fff0c8');metal.addColorStop(1,foil[i])
       circle(192,192,179,metal,6)
       rays(192,192,156,171,76,metal,3)
       circle(192,192,148,metal,2)
-      if(i===3){
+      if(i===4||i===5){
+        for(const [y,tint] of [[11,'#08110e6b'],[0,metal]]){
+          if(i===4)path([96,186+y,168,253+y,290,126+y],tint,45)
+          else{
+            path([118,118+y,266,266+y],tint,41)
+            path([118,266+y,266,118+y],tint,41)
+          }
+        }
+      }else if(i===3){
         text('27',192,199,193,metal,'Anton')
       }else{
         const stamp=[flame,chip,tower][i]
@@ -190,6 +198,65 @@ const Type=(()=>{
       text(v?'YES':'NO',300,676,211,bone,'Anton')
     })
   }
+  function voteMark(v){
+    // A bolder face for the little cards beside each pawn.
+    return print(240,336,v?'#08604e':'#c03421',({box,circle,path,text})=>{
+      box(10,10,220,316,bone,6)
+      circle(120,137,88,bone)
+      const ink=v?'#095441':'#b42e1b'
+      if(v)path([64,135,108,179,177,97],ink,26)
+      else{
+        path([77,94,163,180],ink,25)
+        path([77,180,163,94],ink,25)
+      }
+      text(v?'YES':'NO',120,276,64,bone,'Anton')
+    },4)
+  }
+  function counter(){
+    return print(1440,854,'#112625',({c,fill,box,path,circle,text,rays})=>{
+      box(16,16,1408,822,gold,5);box(27,27,1386,800,gold,2)
+      for(const s of [-1,1]){
+        const yes=s<0,mid=720+s*503,x=yes?44:735
+        const tone=yes?'#9feccd':'#ff997c'
+        const g=c.createLinearGradient(0,172,0,630)
+        g.addColorStop(0,yes?'#17634f':'#933724')
+        g.addColorStop(1,yes?'#07392f':'#541d15')
+        fill(x,166,661,459,g)
+        box(x+8,174,645,443,tone,3)
+        box(x+15,181,631,429,tone+'77',2)
+        rays(mid,337,94,128,60,tone,3)
+        circle(mid,337,81,tone,5)
+        if(yes)path([mid-47,332,mid-9,372,mid+51,298],bone,21)
+        else{
+          path([mid-39,298,mid+39,376],bone,21)
+          path([mid-39,376,mid+39,298],bone,21)
+        }
+        text(yes?'YES':'NO',mid,531,117,bone,'Anton','center',245,5)
+        for(const h of [89,108]){
+          path([720+s*577,h,720+s*438,h,720+s*412,h+17],gold,3)
+        }
+        circle(720+s*577,89,7,gold)
+      }
+      fill(45,644,1350,164,'#0a1719')
+      box(45,644,1350,164,gold,3)
+    },7)
+  }
+  function inscription(str,ink,paper,w=800,h=154){
+    return print(w,h,paper,({text})=>{
+      text(str,w/2,h*.53,h*.72,ink,'Anton','center',w*.94,4)
+    },5)
+  }
+  function flap(value,bottom){
+    // Two printed halves meet on the axle of a split-flap display.
+    return print(308,181,'#121519',({c,fill,text})=>{
+      const g=c.createLinearGradient(0,0,0,181)
+      g.addColorStop(0,bottom?'#151819':'#363a39')
+      g.addColorStop(1,bottom?'#232729':'#1b1e1f')
+      fill(0,0,308,181,g)
+      text(String(value).padStart(2,'0'),154,205-(bottom?181:0),276,bone,'Anton','center',264,5)
+      fill(0,bottom?0:176,308,5,'#080b0c')
+    },3)
+  }
   function folder(a){
     return print(600,840,'#ecdbb4',({box,text,fill,circle,rays,path})=>{
       box(17,17,566,806,ink,4);box(28,28,544,784,ink,1)
@@ -202,5 +269,5 @@ const Type=(()=>{
       text(a?'ALTERNATIVE':'CHAIR’S PICK',300,775,32,red,'Plex','center',500,1)
     })
   }
-  return {ledger,tile,badge,role,seal,sleeve,folio,contact,ballot,folder}
+  return {ledger,tile,badge,role,seal,sleeve,folio,contact,ballot,voteMark,counter,inscription,flap,folder}
 })()

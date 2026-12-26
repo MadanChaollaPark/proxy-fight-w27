@@ -2,6 +2,7 @@
 const $=s=>document.querySelector(s),hud=$('#hud'),modal=$('#modal'),statusBar=$('#status')
 const R=Rules,fire='<b class="red">Fire</b>',pay='<b class="green">Pay</b>'
 const policy=i=>i?pay:fire
+const majority=n=>Math.floor(n/2)+1
 const xml=s=>String(s).replace(/[<>&"']/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;',"'":'&#39;','"':'&quot;'}[c]))
 const icon=(path)=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`
 const book=icon('M5 3h14v18H5zM9 8h6M9 12h6M9 16h4')
@@ -27,9 +28,11 @@ function audioIcon(){
   a.innerHTML=icon('M3 9h4l5-4v14l-5-4H3z'+(voice?'M16 8q4 4 0 8M19 5q7 7 0 14':'M16 10l5 5m0-5-5 5'))
   a.setAttribute('aria-pressed',String(voice));a.title=voice?'Mute':'Enable sound'
 }
-function popup(title,content){
+function popup(title,content,style=''){
+  modal.className=style
   modal.innerHTML=`<div class="dialogTop"><h2 id="dialogtitle">${title}</h2><button class="tool" data-act="close" aria-label="Close">${icon('m6 6 12 12M18 6 6 18')}</button></div>${content}`
   if(!modal.open)modal.showModal()
+  modal.scrollTop=0
 }
 function rules(){
   popup('How to play',`<p>Jensen has a seat on the board under a false name. Win three resolutions or expose him before his pay package goes through.</p>
@@ -37,19 +40,113 @@ function rules(){
    <h3>Elect a finance chief</h3><p>The chair nominates a CFO. The last elected CFO must sit out the nomination. Everyone votes, including both candidates. More than half must vote Yes. Two rejections in a row put the top motion straight onto the board.</p>
    <h3>Sign or switch</h3><p>The chair privately reads two motions, recommends one and announces what it says. They may lie. The CFO sees the announcement and the sealed backs. They can sign the recommendation or switch to the other motion. The unused motion stays secret.</p>
    <h3>Name the CEO</h3><p>Once both sides have a resolution, everyone gets one anonymous guess. A majority naming Jensen fires him on the spot. Otherwise play continues until one side has three resolutions.</p>
-   <h3>At the table</h3><p>Choose a pawn or nameplate to nominate. Tap cards to play them. Drag the table to rotate, scroll or pinch to zoom and use the center camera control to reset. Check the book for public votes.</p>
+   <h3>At the table</h3><p>Choose a pawn or nameplate to nominate. Tap cards to play them. Drag the table to rotate, scroll or pinch to zoom and use the center camera control to reset. Open Vote history to review meetings or compare directors in the voting grid.</p>
    <p>Play solo against simulated directors or share one device. Keep it facing away from the group during private turns. The deck has five Fire cards and five Pay cards, plus one extra Pay card with five or six players.</p>
    <h3>Read the room</h3><p>In solo play, tap another pawn after the count to hear that director defend their vote. They can bluff. If a signed recommendation contradicts the claim, the chair lied. If the CFO switched, nobody else can verify what the chair offered.</p>
    <h3>Private roles</h3><p>Pawn colors identify seats. Your card and seal show your allegiance. Founders can match the smaller pawns in their folio to the CEO and other allies. Use My role to check your card in solo play or on your private turn. Hide it before handing over a shared device. Everyone’s seals appear together at the end.</p>
    <h3>Explore HQ</h3><p>Use the compass or press E to visit the exhibits. Pick one and tap it again to try it. Keys 1–3 move between exhibits. Escape returns to the same turn. A shared device will ask the current player to reopen a private turn.</p>
    <p class="fine">Founder Killer is fictional startup satire. Unaffiliated with YC or NVIDIA.</p><button class="btn hot" data-act="close">Back to table</button>`)
 }
+// Only completed public events belong in either view of the minutes.
+function meetings(history){
+  const rows=[]
+  for(const event of history){
+    if(event.kind==='election'){
+      const yes=event.votes.filter(Boolean).length
+      rows.push({id:rows.length+1,vote:event,yes,no:event.votes.length-yes})
+    }else if(rows.length)rows.at(-1)[event.kind]=event
+  }
+  return rows.reverse()
+}
+function outcome({vote,yes,no}){
+  return vote.pass?'Elected':yes===no?'Tie · rejected':'Rejected'
+}
+function resolutionNote(r){
+  if(!r)return ''
+  let reason='Blind draw after two rejections.'
+  if(r.slot!==null){
+    const pick=r.slot?'switched folders':'signed the recommendation'
+    const proof=r.slot?'The original card stays secret.':r.claim!==r.policy?'The chair bluffed.':'The claim matched.'
+    reason=`${name(r.chair)} claimed ${policy(r.claim)}. ${name(r.nominee)} ${pick}. ${proof}`
+  }
+  return `<div class="note"><strong>${policy(r.policy)} motion</strong><div>${reason}</div></div>`
+}
+function inquiryNote(r){
+  if(!r)return ''
+  const result=r.pick===-1?'No majority':name(r.pick)+(r.success?' was Jensen':' was cleared')
+  const counts=r.counts.map((v,i)=>v?`<span>${name(i)} <b>${v}</b></span>`:'').join('')
+  return `<div class="note"><strong>CEO inquiry · ${result}</strong><div>Anonymous totals</div><div class="totals">${counts}</div></div>`
+}
+function minutes(row,latest){
+  const {id,vote,yes,no,resolution,inquiry}=row
+  const voters=side=>vote.votes.map((v,i)=>v===side?name(i):'').filter(Boolean).join(', ')||'—'
+  return `<details class="meeting" data-meeting="${id}" ${latest?'open':''}>
+    <summary><span class="number">${String(id).padStart(2,'0')}</span>
+      <span class="candidate">${name(vote.nominee)} for CFO<small>Chair · ${name(vote.chair)}</small></span>
+      <span class="decision ${vote.pass?'aye':'nay'}">${outcome(row)}<small>${yes} yes · ${no} no</small></span>
+      <i aria-hidden="true"></i></summary>
+    <div class="distribution"><b class="aye">✓ Yes · ${yes}</b><span>${voters(true)}</span>
+      <b class="nay">× No · ${no}</b><span>${voters(false)}</span></div>
+    ${resolutionNote(resolution)}${inquiryNote(inquiry)}
+  </details>`
+}
+function votingGrid(rows){
+  const columns=fn=>rows.map(fn).join('')
+  const head=columns(({id,vote})=>`<th scope="col"><button data-jump="${id}" aria-label="Meeting ${id}, ${name(vote.nominee)} for CFO">${String(id).padStart(2,'0')}</button></th>`)
+  const body=rows[0].vote.votes.map((_,i)=>{
+    const cells=columns(({vote})=>vote.votes[i]?
+      '<td class="aye"><span aria-hidden="true">✓</span><span class="visuallyhidden">Yes</span></td>':
+      '<td class="nay"><span aria-hidden="true">×</span><span class="visuallyhidden">No</span></td>')
+    return `<tr><th scope="row">${name(i)}</th>${cells}</tr>`
+  }).join('')
+  return `<div class="gridHint"><span><b class="aye">✓ Yes</b>　<b class="nay">× No</b></span>Choose a meeting number for details.</div>
+    <div class="panGrid" hidden><button aria-label="Later meetings">← Newer</button><button aria-label="Earlier meetings">Older →</button></div>
+    <div class="voteScroll" tabindex="0" role="region" aria-label="Votes by director">
+    <table aria-label="Director votes by meeting"><thead><tr><th scope="col">Meeting</th>${head}</tr></thead>
+    <tbody>${body}</tbody><tfoot><tr><th scope="row">Yes–No</th>
+      ${columns(row=>`<td class="${row.vote.pass?'aye':'nay'}">${row.yes}–${row.no}</td>`)}</tr></tfoot></table></div>`
+}
 function log(){
-  popup('Board minutes',g.history.length?'<p class="fine">✓ Yes &nbsp; × No</p>'+g.history.map((r,k)=>{
-    if(r.kind==='election')return `<section class="entry"><h3>${name(r.chair)} nominated ${name(r.nominee)} · ${r.pass?'Passed':'Rejected'}</h3><p>${r.votes.map((v,j)=>name(j)+' '+(v?'✓':'×')).join('　')}</p></section>`
-    if(r.kind==='inquiry')return `<section class="entry"><h3>CEO inquiry</h3><p>${r.pick===-1?'No majority.':name(r.pick)+(r.success?' was the CEO.':' was cleared.')}</p></section>`
-    return `<section class="entry"><h3>Resolution · ${policy(r.policy)}</h3><p>${r.slot===null?'Automatic draw after two rejected candidates.':name(r.chair)+' claimed '+policy(r.claim)+'. '+name(r.nominee)+(r.slot?' switched folders.':' signed the recommendation.')}</p></section>`
-  }).join(''):'<p>The board hasn’t held a vote yet.</p>')
+  const rows=meetings(g.history)
+  if(!rows.length)return popup('Vote history','<p>No votes have been counted yet.</p><p class="fine">Only public results appear here.</p>')
+  popup('Vote history',`<div class="recordModes" role="group" aria-label="View">
+    <button data-view="meetings" aria-pressed="true">Meetings</button>
+    <button data-view="grid" aria-pressed="false">Voting grid</button></div>
+    <div class="pages"><section id="meetings">${rows.map((r,k)=>minutes(r,k===0)).join('')}</section>
+    <section id="grid" hidden>${votingGrid(rows)}</section></div>`,'record')
+  const modes=modal.querySelectorAll('[data-view]')
+  const grid=modal.querySelector('.voteScroll')
+  const pan=modal.querySelector('.panGrid')
+  const [newer,older]=pan.children
+  function fitGrid(){
+    const width=grid.scrollWidth-grid.clientWidth
+    pan.hidden=width<1
+    newer.disabled=grid.scrollLeft<1
+    older.disabled=grid.scrollLeft>=width-1
+  }
+  grid.onscroll=fitGrid
+  newer.onclick=()=>grid.scrollBy(-grid.clientWidth*.6,0)
+  older.onclick=()=>grid.scrollBy(grid.clientWidth*.6,0)
+  const observer=new ResizeObserver(fitGrid)
+  observer.observe(grid)
+  modal.addEventListener('close',()=>observer.disconnect(),{once:true})
+  function show(view){
+    for(const b of modes){
+      const visible=b.dataset.view===view
+      b.setAttribute('aria-pressed',String(visible))
+      modal.querySelector('#'+b.dataset.view).hidden=!visible
+    }
+    modal.querySelector('.pages').scrollTop=0
+    if(view==='grid')fitGrid()
+  }
+  for(const b of modes)b.onclick=()=>show(b.dataset.view)
+  for(const b of modal.querySelectorAll('[data-jump]'))b.onclick=()=>{
+    show('meetings')
+    const row=modal.querySelector('[data-meeting="'+b.dataset.jump+'"]')
+    row.open=true
+    row.querySelector('summary').focus({preventScroll:true})
+    row.scrollIntoView({block:'start'})
+  }
 }
 function intro(){
   actions={};g=null;activePhase='menu';resumeTurn=null
@@ -120,10 +217,29 @@ function render(id,title,desc,controls,opts={}){
   const rounds=1+g.history.filter(h=>h.kind==='election').length-(['rollcall','recommend','review','signed','inquiry','finding','end'].includes(g.phase)?1:0)
   const canCheck=(g.solo||privateTurns.has(id))&&!['role','peek','inspect','end','transfer'].includes(id)
   const top=canCheck?`<button data-act="mine" aria-label="My role">${name(currentPlayer)} · My role</button>`:`<span>Table of ${list.length}</span>`
-  statusBar.innerHTML=`${top}<i></i><span>Meeting ${rounds}</span><i></i><span>${g.failed}/2 blocked</span>`
-  hud.innerHTML=`<div class="cue"><h2 tabindex="-1">${title}</h2><p>${desc}</p></div><div class="row">${controls}</div>`
-  const h=hud.querySelector('h2');h.focus({preventScroll:true})
-  desk.change({players:list,cards:opts.cards,land:opts.land,score:[...g.score],left:g.deck.length,cover})
+  const tally=opts.tally
+  const counting=tally&&!tally.sealed&&!tally.done
+  const blocked=g.failed+'/2 blocked'
+  statusBar.innerHTML=`${top}<i></i><span>Meeting ${rounds}</span><i></i><span>${counting?'Counting':blocked}</span>`
+  function cue(title,desc,controls){
+    hud.innerHTML=`<div class="cue"><h2 tabindex="-1">${title}</h2><p>${desc}</p></div><div class="row">${controls}</div>`
+    hud.querySelector('h2').focus({preventScroll:true})
+  }
+  if(counting){
+    cue('Counting votes',name(g.nominee)+' needs '+tally.needed+' yes votes.','<button class="btn dark" data-act="skip">Show result</button>')
+    const progress=statusBar.lastElementChild
+    tally.report=(count,done)=>{
+      if(!done){
+        progress.textContent=count+' of '+list.length+' read'
+        sound([325])
+        return
+      }
+      progress.textContent=blocked
+      cue(title,desc,controls)
+      sound(tally.passed?[392,523]:[330,220])
+    }
+  }else cue(title,desc,controls)
+  desk.change({players:list,cards:opts.cards,land:opts.land,score:[...g.score],left:g.deck.length,cover,tally})
 }
 function sealed(action){return {key:'sealed',draw:()=>Print.card('','hidden'),action}}
 function transfer(i,label,callback){
@@ -131,7 +247,10 @@ function transfer(i,label,callback){
   // No private face or 3D action exists on the handoff. Ignore a second
   // tap landing on the next button when someone closes their card.
   render('transfer','Pass to '+name(i),label+' · Only '+name(i)+' should see the next move.',btn('private','I’m '+name(i),callback),{cards:[{key:'sleeve',draw:Type.sleeve,stamp:3,seat:i}]})
-  const confirm=$('[data-act=private]')
+  guardHandoff('private')
+}
+function guardHandoff(action){
+  const confirm=$('[data-act='+action+']')
   confirm.disabled=true
   setTimeout(()=>{confirm.disabled=false},400)
 }
@@ -191,8 +310,9 @@ function election(){
 function vote(i){
   actions={};currentPlayer=i
   const controls=btn('yes','Vote yes',()=>cast(true),'mint')+btn('no','Vote no',()=>cast(false),'hot')
-  const cards=[true,false].map(v=>({key:'vote'+v,draw:()=>Type.ballot(v),action:v?'yes':'no'}))
-  render('vote','Approve '+name(g.nominee)+' as CFO?',name(g.chair)+' is chair. '+(g.solo?'':'Private vote for '+name(i)+'. ')+(g.failed?'Another rejection triggers a blind draw.':'A tie rejects the nomination.'),controls,{cards})
+  const cards=[true,false].map(v=>({key:'vote'+v,draw:()=>Type.ballot(v),action:v?'yes':'no',ballot:v}))
+  const need=majority(g.seats.length)+' yes votes needed.'
+  render('vote','Approve '+name(g.nominee)+' as CFO?',name(g.chair)+' is chair. '+(g.solo?'':'Private vote for '+name(i)+'. ')+need+(g.failed?' Rejection forces a blind draw.':''),controls,{cards})
 }
 function cast(v){
   // Keep the last ballot sealed until the device has been set down.
@@ -202,7 +322,8 @@ function cast(v){
     render('public','Ballots sealed','Place the device where everyone can see it.',btn('show','Count votes',()=>{
       R.cast(g,v)
       rollcall()
-    }))
+    }),{tally:{sealed:true,nominee:g.nominee}})
+    guardHandoff('show')
     return
   }
   R.cast(g,v)
@@ -271,7 +392,8 @@ function comments(history){
 function rollcall(){
   actions={}
   const yes=g.votes.filter(Boolean).length,passed=g.history.at(-1).pass
-  const msg=passed?'The chair reads two motions privately.':g.failed===2?'Two rejections. The deck decides the motion.':'The chair passes clockwise. One more rejection forces a blind draw.'
+  const no=g.seats.length-yes
+  const msg=passed?'The chair reads two motions privately.':g.failed===2?'Two rejections. The deck decides the motion.':'One more rejection forces a blind draw.'
   const proceed=()=>{
     R.open(g)
     if(g.phase==='nominate')return nominate()
@@ -281,10 +403,12 @@ function rollcall(){
     R.recommend(g,...bot(g.chair).offer());announcement()
   }
   let controls=btn('continue',passed?'Open the meeting':g.failed===2?'Draw a motion':'Next chair',proceed)
+  controls+='<button class="btn dark" data-act="log">Vote history</button>'
   const prompt=msg+(g.solo?' Tap a director to ask about their vote.':'')
   if(g.solo){
     const statements=comments(g.history)
     const ask=i=>{
+      desk.finishCount()
       const key=desk.speaker('pick'+i)
       const who=`<b class="speaker">${name(i)} · ${g.votes[i]?'Yes':'No'}</b>`
       hud.querySelector('.cue p').innerHTML=key?`${who} “${statements[i]}”`:prompt
@@ -293,7 +417,10 @@ function rollcall(){
     const voters=g.seats.slice(1).map(i=>btn('pick'+i,'Ask '+name(i),()=>ask(i),'seatKey')).join('')
     controls+='<div class="keys">'+voters+'</div>'
   }
-  render('rollcall',name(g.nominee)+(passed?' elected':' rejected')+' · '+yes+' to '+(g.seats.length-yes),prompt,controls,{count:true})
+  const verdict=passed?' elected':yes===no?' rejected on a tie':' rejected'
+  const split=`<span class="split"><b class="green">${yes} Yes</b> · <b class="red">${no} No</b></span>`
+  const tally={nominee:g.nominee,needed:majority(g.seats.length),passed,shown:0,done:false}
+  render('rollcall',name(g.nominee)+verdict+' '+split,prompt,controls,{count:true,tally})
 }
 function offer(){
   actions={}
@@ -387,6 +514,8 @@ function tour(id){
 }
 function act(a){
   if(!desk)return
+  if(a==='skip')return desk.finishCount()
+  if(activePhase==='rollcall'&&['explore','mine','log','home','rules','continue'].includes(a))desk.finishCount()
   if(a==='explore')return tour('overview')
   if(!desk.state.hq&&stops.includes(a))return tour(a)
   if(desk.state.hq){

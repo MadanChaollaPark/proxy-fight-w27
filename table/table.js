@@ -406,7 +406,7 @@ function makeTable(canvas,notify){
   const coins=group(base)
   for(let k=0;k<5;k++)coin(coins,1.38+.025*k,.111*k,2.093+.017*k,brass,.94)
   coin(coins,1.87,.006,3.07,brass,.93)
-  let live=null,started=performance.now(),animations=[],dealtAt=null
+  let live=null,started=performance.now(),animations=[],dealtAt=null,countFrame=null
   const playerColors=['#d69838','#3a7991','#bc3320','#e8d8ac','#40336d','#428660','#b54e79','#242632','#df7e36','#80a1a5']
   const drop=(o,h,delay=0,flip=0)=>{
     animations.push({o,h,delay,flip,y:o.position.y,angle:o.rotation.x})
@@ -439,7 +439,7 @@ function makeTable(canvas,notify){
     }
     return points
   }
-  function labels(g,player,x,z,k,index){
+  function labels(g,player,x,z,k,index,roll){
     const p=group(g,x,0,z)
     p.scale.setScalar(k)
     const display=player.status||'DIRECTOR'
@@ -481,10 +481,26 @@ function makeTable(canvas,notify){
         p.userData.markSpeaker(live.speaker)
       }
     }
-    if(player.voted!==null&&player.voted!==undefined){
-      const ballot=card(p,.736,.102,-.095,.72,1.032,-.16,{key:'vote'+player.voted,draw:()=>Type.ballot(player.voted)},'back',.04,false)
-      ballot.rotation.x=.24
-      drop(ballot,1.3,index*58,pi)
+    if(roll){
+      const v=player.voted
+      // The shared-device staging screen never receives a ballot value.
+      const front=v==null?{key:'back',draw:()=>Print.card('','hidden')}:
+        {key:'mark'+v,draw:()=>Type.voteMark(v)}
+      const ballot=card(p,.766,.146,-.178,.774,1.076,-.132,front,'back',.043,false)
+      ballot.rotation.order='YXZ'
+      const closed=face(plate,0,.231,0,2.135,.79,.031,'seat:'+name+':sealed',
+        ()=>Type.badge(name,'SEALED','#253234'))
+      const y=ballot.position.y
+      roll.push({yes:v,turn(q,shown){
+        // Lift through the turn so the bottom edge clears the felt.
+        const arc=Math.sin(pi*q)
+        ballot.position.set(.766+.063*arc,y+.81*arc+.022*Math.sin(2*pi*q),-.178-.11*arc)
+        ballot.rotation.x=.247+pi*(1-q)
+        ballot.rotation.y=-.132+.161*arc
+        closed.visible=!shown
+        paper.visible=shown
+        if(shown)p.userData.markSpeaker?.(live.speaker)
+      }})
     }
     if(player.mark){
       const token=coin(p,-.74,.013,-.14,brass,.65)
@@ -566,9 +582,107 @@ function makeTable(canvas,notify){
     })
     mesh(board,rim,side?'*#398571':'*#be4f32',x,.328,z)
   }
+  function splitFlap(parent,x){
+    const base=group(parent,x,.318,-.163)
+    slab(base,0,0,0,1.69,.094,2.028,.088,brass,.02)
+    slab(base,0,.068,0,1.654,.098,1.984,.072,'#0a1012',.021)
+    const reel=group(base,0,.177,0)
+    const sheet=group(reel,0,.009,0)
+    const half=(parent,n,bottom,z,back=false)=>face(parent,0,0,z,1.538,.9,.024,
+      'flap:'+n+':'+bottom,()=>Type.flap(n,bottom),back)
+    for(const s of [-1,1]){
+      box(reel,s*.766,.011,0,.15,.06,.146,'#201810')
+      box(reel,s*.766,.028,0,.127,.063,.111,brass)
+    }
+    let above=half(reel,0,false,-.456),below=half(reel,0,true,.456)
+    let current=0,lower=0
+    return (n,progress)=>{
+      if(current!==n){
+        reel.remove(above)
+        above=half(reel,n,false,-.456)
+        sheet.clear()
+        if(progress<1){
+          half(sheet,n-1,false,-.456)
+          half(sheet,n,true,-.456,true)
+        }
+        current=n
+      }
+      const next=progress<1?n-1:n
+      if(lower!==next){
+        reel.remove(below)
+        below=half(reel,next,true,.456)
+        lower=next
+      }
+      sheet.visible=progress<1
+      sheet.rotation.x=progress*pi
+    }
+  }
+  function makeCounter(board,model,roll){
+    const tally=model.tally,n=roll.length
+    const nominee=model.players[tally.nominee].name.toUpperCase()
+    const title=nominee+' FOR CFO'
+    face(board,0,.321,-1.731,4.04,.684,.01,'voteTitle:'+title,
+      ()=>Type.inscription(title,'#f6e7c7','#112625',800,134))
+    const counters=[splitFlap(board,-1.032),splitFlap(board,1.032)]
+    const footer=group(board,0,.326,1.55)
+    for(const s of [-1,1]){
+      const label=s<0?'FIRE '+model.score[0]:'PAY '+model.score[1]
+      face(footer,s*2.81,0,0,1.28,.476,.016,'score:'+label,
+        ()=>Type.inscription(label,s<0?'#ff8862':'#8ddabb','#0a1719',280,103))
+    }
+    slab(footer,0,0,0,3.936,.048,.724,.05,brass,.014)
+    let plate
+    const display=(label,bg,fg)=>{
+      if(plate)footer.remove(plate)
+      plate=face(footer,0,.051,0,3.848,.65,.03,'result:'+label,
+        ()=>Type.inscription(label,fg,bg,796,137))
+    }
+    display(tally.sealed?'BALLOTS SEALED':tally.needed+' YES TO ELECT','#222629','#ffe7aa')
+    if(tally.sealed){
+      for(const p of roll)p.turn(0,false)
+      return null
+    }
+    // One clock drives the cards, seat labels, drums and public announcement.
+    const gap=Math.min(118,680/(n-1)),duration=410,readAt=211
+    let announced=false
+    return (elapsed,instant)=>{
+      const ms=instant||tally.done?Infinity:elapsed-80
+      const totals=[0,0],latest=[-Infinity,-Infinity]
+      for(let i=0;i<n;i++){
+        const p=roll[i],age=ms-i*gap
+        const q=T.MathUtils.smoothstep(age,0,duration)
+        p.turn(q,age>=readAt)
+        if(age<readAt)continue
+        const side=p.yes?0:1
+        totals[side]++
+        latest[side]=i*gap+readAt
+      }
+      const counted=totals[0]+totals[1]
+      for(let i=0;i<2;i++)counters[i](totals[i],T.MathUtils.smoothstep(ms-latest[i],0,Math.min(gap,112)))
+      const done=ms>=(n-1)*gap+duration
+      if(done&&!announced){
+        const passed=totals[0]>=tally.needed
+        const verdict=passed?'ELECTED':totals[0]===totals[1]?'TIE · REJECTED':'REJECTED'
+        display(verdict,passed?'#97eac4':'#ff8057','#141b18')
+        announced=true
+      }
+      if(!tally.done&&(tally.shown!==counted||done)){
+        tally.shown=counted
+        tally.done=done
+        tally.report(counted,done)
+      }
+      return !done
+    }
+  }
+  function finishCount(){
+    if(!countFrame||live.tally.done)return
+    countFrame(0,true)
+    renderer.shadowMap.needsUpdate=true
+    invalidate()
+  }
   function gameBoard(model){
     dynamic.clear()
-    animations=[];interactive.length=0;hover=null
+    animations=[];interactive.length=0;hover=null;countFrame=null
     const mobile=w/h<.86,n=model.players.length
     if(model.cards?.[0]?.seat!==undefined){
       if(!mobile)stack(dynamic,-7.96,-.56,1.89,2.65,Math.max(1,model.left),.095).visible=model.left>0
@@ -582,12 +696,13 @@ function makeTable(canvas,notify){
     slab(board,0,.014,0,7.58,.252,4.53,.161,'#472818',.059)
     slab(board,0,.171,0,7.59,.052,4.53,.16,brass,.015)
     slab(board,0,.245,0,7.5,.064,4.45,.127,'#091716',.021)
-    face(board,0,.315,0,7.464,4.423,.108,'scoreboard',Type.ledger)
+    if(model.tally)face(board,0,.315,0,7.464,4.423,.108,'counter',Type.counter)
+    else face(board,0,.315,0,7.464,4.423,.108,'scoreboard',Type.ledger)
     for(const x of [-3.338,3.338]){
       cylinder(board,x,.324,-1.77,.069,.027,brass,24)
       box(board,x,.338,-1.77,.098,.006,.018,'#55320b').rotation.y=x*.174
     }
-    for(const side of [0,1]){
+    if(!model.tally)for(const side of [0,1]){
       for(let j=0;j<3;j++){
         const x=(472+j*284-720)/1440*7.464,z=(307+312*side-427)/854*4.423
         socket(board,x,z,side)
@@ -599,8 +714,9 @@ function makeTable(canvas,notify){
         if(model.land===side&&j===model.score[side]-1)drop(tile,3,35,pi*2)
       }
     }
-    const pts=positions(n,mobile)
-    model.players.forEach((info,i)=>labels(dynamic,info,...pts[i],i))
+    const pts=positions(n,mobile),roll=model.tally?[]:null
+    model.players.forEach((info,i)=>labels(dynamic,info,...pts[i],i,roll))
+    if(roll)countFrame=makeCounter(board,model,roll)
     const pile=stack(dynamic,-7.96,-.56,1.89,2.65,Math.max(1,model.left),.095)
     pile.visible=!mobile&&model.left>0
     if(model.cards?.length){
@@ -611,12 +727,18 @@ function makeTable(canvas,notify){
       for(let i=0;i<count;i++){
         const item=model.cards[i],s=count===1?0:i?1:-1
         const x=s*(size*.58)
-        shadow(dynamic,x+.1,.41,size*1.16,size*1.52,.34,.14,.319)
+          const shade=shadow(dynamic,x+.1,.41,size*1.16,size*1.52,.34,.14,.319)
         const hold=group(rack,x,.48,0,-s*.069)
         const a=card(hold,0,.003,0,size,size*1.4,0,item,'back',.056,false)
         a.rotation.order='YXZ'
         a.rotation.x=.302
-        drop(a,.66,i*68,item.flip?pi:.27)
+          if(item.ballot!=null){
+            signet(a,0,.032,-size*.1,size*.232,item.ballot?4:5)
+            // Fan the two ballot cards from one packet. Keep the ray target
+            // and shadow attached as the cards slide apart.
+            animations.push({o:a,y:a.position.y,angle:a.rotation.x,h:.37+i*.49,
+              delay:0,flip:.055,deal:{hold,shade,x,s}})
+          }else drop(a,.66,i*68,item.flip?pi:.27)
         if(item.action){
           hit(hold,item.action);hold.userData.lift=a;hold.userData.defaultY=a.position.y
         }
@@ -632,13 +754,13 @@ function makeTable(canvas,notify){
     const lastYaw=state.yaw
     if(!state.playing){state.playing=true;dealtAt=performance.now();reset()}
     else if(view.cards?.[0]?.stamp!==undefined||Math.abs(lastYaw)>.38||state.zoom>1.21||state.zoom<.79)reset()
-    started=performance.now();renderer.shadowMap.needsUpdate=true
-    gameBoard(view);invalidate()
+    renderer.shadowMap.needsUpdate=true
+    gameBoard(view);started=performance.now();invalidate()
   }
   function animate(t){
     const still=reduce.matches
     const elapsed=Math.max(0,t-started)
-    let busy=false
+    let busy=countFrame?countFrame(elapsed,still):false
     if(dealtAt!==null){
       const u=still?1:T.MathUtils.clamp((t-dealtAt)/770,0,1)
       const mix=1-Math.pow(1-u,3)
@@ -651,8 +773,15 @@ function makeTable(canvas,notify){
       else dealtAt=null
     }
     for(const a of animations){
-      const q=still?1:T.MathUtils.clamp((elapsed-a.delay)/495,0,1)
+      const q=still?1:T.MathUtils.clamp((elapsed-a.delay)/(a.deal?390:495),0,1)
       const f=1-Math.pow(1-q,3)
+      if(a.deal){
+        const {hold,shade,x,s}=a.deal
+        hold.position.x=x*(.19+.81*f)
+        hold.rotation.y=-s*(.069+.115*(1-f))
+        shade.position.x=hold.position.x+.1
+        shade.rotation.z=hold.rotation.y
+      }
       a.o.rotation.x=a.angle+a.flip*(1-f)
       a.o.position.y=a.y+a.h*(1-f)+.077*Math.sin(q*pi)*Math.max(0,-Math.sin(q*5*pi))
       if(q<1)busy=true
@@ -745,7 +874,11 @@ function makeTable(canvas,notify){
     const home=state.view==='home'
     const boardPhone=w/h<.86
     const count=live?.players.length||5
-    const playHeight=boardPhone?Math.max(8.85/(w/h),count>6?17.4:13.49):Math.max(11.54,15.8/(w/h))
+    // Keep the front nameplates clear of a wrapped tally and the back row
+    // below the toolbar on short screens. Preserve the close-up folio view.
+    const safeHeight=boardPhone?(count>6?12.25:9.1)/Math.max(.52,1-230/h):7.92/Math.max(.54,1-137/h)
+    const normalHeight=boardPhone?Math.max(8.85/(w/h),count>6?17.4:13.49):Math.max(11.54,15.8/(w/h))
+    const playHeight=live?.cards?.[0]?.seat!=null?normalHeight:Math.max(normalHeight,safeHeight)
     const station=stations[state.hq]
     const a=station?pose.tilt:Math.min(1.545,pose.tilt+portraitTilt())
     const peek=home&&!station?1-T.MathUtils.smootherstep(a,.265,.615):0
@@ -903,6 +1036,7 @@ function makeTable(canvas,notify){
   }
   function hit(o,action){o.userData.do=action;interactive.push(o);return o}
   function home(){
+    countFrame=null
     live=null;dealtAt=null;state.playing=false;hover=null;animations=[];started=performance.now();props.position.x=0
     base.position.set(0,0,0);base.rotation.set(0,0,0)
     state.view='home';base.visible=true;dynamic.visible=false;interactive.length=0
@@ -926,5 +1060,5 @@ function makeTable(canvas,notify){
     orbit(state.yaw,state.tilt)
     glide(210)
   }
-  return {home,reset,zoom,toScreen,state,interactive,change,nudge,visit,operate,speaker,hqAction:()=>hq?.action(state.hq)}
+  return {home,reset,zoom,toScreen,state,interactive,change,nudge,visit,operate,speaker,finishCount,hqAction:()=>hq?.action(state.hq)}
 }
