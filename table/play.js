@@ -7,6 +7,8 @@ const icon=(path)=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}
 const book=icon('M5 3h14v18H5zM9 8h6M9 12h6M9 16h4')
 const next=icon('M4 12h16m-7-7 7 7-7 7')
 let desk,g,actions={},voice=false,ctx,activePhase='',currentPlayer=0,baseCount=5,customNames=R.names.slice(),lastMode=true
+let resumeTurn=null
+const privateTurns=new Set(['role','peek','vote','offer','claim','review','guess'])
 const name=i=>xml(g.roster[i])
 function sound(seq){
   if(!voice||!window.AudioContext)return
@@ -37,7 +39,8 @@ function rules(){
    <h3>Name the CEO</h3><p>Once both sides have a resolution, everyone gets one anonymous guess. A majority naming Jensen fires him on the spot. Otherwise play continues until one side has three resolutions.</p>
    <h3>At the table</h3><p>Choose a pawn or nameplate to nominate. Tap cards to play them. Drag the table to rotate, scroll or pinch to zoom and use the center camera control to reset. Check the book for public votes.</p>
    <p>Play solo against simulated directors or share one device. Keep it facing away from the group during private turns. The deck has five Fire cards and five Pay cards, plus one extra Pay card with five or six players.</p>
-   <h3>Explore HQ</h3><p>Use the compass or press E to visit the exhibits. Pick one and tap it again to try it. Keys 1–3 move between exhibits. Escape returns to the same turn. The exhibits never reveal anyone’s role.</p>
+   <h3>Private roles</h3><p>Pawn colors identify seats. Your card and seal show your allegiance. Founders can match the smaller pawns in their folio to the CEO and other allies. Use My role to check your card in solo play or on your private turn. Hide it before handing over a shared device. Everyone’s seals appear together at the end.</p>
+   <h3>Explore HQ</h3><p>Use the compass or press E to visit the exhibits. Pick one and tap it again to try it. Keys 1–3 move between exhibits. Escape returns to the same turn. A shared device will ask the current player to reopen a private turn.</p>
    <p class="fine">Founder Killer is fictional startup satire. Unaffiliated with YC or NVIDIA.</p><button class="btn hot" data-act="close">Back to table</button>`)
 }
 function log(){
@@ -48,7 +51,8 @@ function log(){
   }).join(''):'<p>The board hasn’t held a vote yet.</p>')
 }
 function intro(){
-  actions={};g=null;activePhase='menu'
+  actions={};g=null;activePhase='menu';resumeTurn=null
+  statusBar.replaceChildren()
   document.body.className='menu';delete document.body.dataset.step
   statusBar.hidden=true;$('[data-act=log]').hidden=true
   hud.innerHTML=`<h1 class="visuallyhidden">Founder Killer</h1><div class="row"><button class="btn hot" data-act="solo"><svg viewBox="0 0 24 24"><path fill="currentColor" d="m6 4 14 8-14 8Z"/></svg>Play solo</button><button class="btn dark" data-act="local"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.3"/><path d="M2 20v-1a7 5 0 0 1 14 0v1M16 5q5 3 0 6M18 14q4 1 4 6"/></svg>Pass &amp; play</button></div><div class="sub">Hidden roles　 /　 5–10 seats　 /　 3D tabletop</div>`
@@ -91,7 +95,7 @@ function players(opts){
     let tone=chair?'#855322':chief?'#285260':'#253234'
     if(opts.end){
       status=R.titles[g.roles[i]].toUpperCase()
-      tone=g.roles[i]===0?'#ad341f':'#115d4e'
+      tone=['#ad341f','#115d4e','#282335'][g.roles[i]]
     }else if(opts.count){
       status=g.votes[i]?'YES':'NO';tone=g.votes[i]?'#126051':'#ae3420'
     }else if(opts.suspects){
@@ -100,42 +104,71 @@ function players(opts){
     else if(opts.available?.includes(i)){status=opts.hunt?'SUSPECT':'NOMINATE';tone='#25564c'}
     if(you)status='YOU · '+status
     return {name:g.roster[i],tone,status,mark:!opts.end&&chair,selected:opts.selected===i,
+      ...(opts.end?{revealed:g.roles[i]}:{}),
       choice:opts.available?.includes(i)?'pick'+i:null,voted:opts.count?g.votes[i]:null}
   })
 }
 // All inputs are mirrored in the DOM. Canvas targets and keyboard actions share callbacks.
 function render(id,title,desc,controls,opts={}){
+  const cover=privateTurns.has(activePhase)
+  const handlers=actions
+  resumeTurn=()=>{actions=handlers;render(id,title,desc,controls,opts)}
   document.body.dataset.step=id
   activePhase=id
   const list=players(opts)
   const rounds=1+g.history.filter(h=>h.kind==='election').length-(['rollcall','recommend','review','signed','inquiry','finding','end'].includes(g.phase)?1:0)
-  const top=g.solo?`<button data-act="mine" aria-label="My role">${xml(g.roster[0])} · ${R.titles[g.roles[0]]}</button>`:`<span>Table of ${list.length}</span>`
+  const canCheck=(g.solo||privateTurns.has(id))&&!['role','peek','inspect','end','transfer'].includes(id)
+  const top=canCheck?`<button data-act="mine" aria-label="My role">${name(currentPlayer)} · My role</button>`:`<span>Table of ${list.length}</span>`
   statusBar.innerHTML=`${top}<i></i><span>Meeting ${rounds}</span><i></i><span>${g.failed}/2 blocked</span>`
   hud.innerHTML=`<div class="cue"><h2 tabindex="-1">${title}</h2><p>${desc}</p></div><div class="row">${controls}</div>`
   const h=hud.querySelector('h2');h.focus({preventScroll:true})
-  desk.change({players:list,cards:opts.cards,land:opts.land,score:[...g.score],left:g.deck.length})
+  desk.change({players:list,cards:opts.cards,land:opts.land,score:[...g.score],left:g.deck.length,cover})
 }
 function sealed(action){return {key:'sealed',draw:()=>Print.card('','hidden'),action}}
 function transfer(i,label,callback){
   actions={};currentPlayer=i
-  render('transfer','Pass to '+name(i),label+' · Only '+name(i)+' should see the next move.',btn('private','I’m '+name(i),callback),{cards:[sealed('private')]})
+  // No private face or 3D action exists on the handoff. Ignore a second
+  // tap landing on the next button when someone closes their card.
+  render('transfer','Pass to '+name(i),label+' · Only '+name(i)+' should see the next move.',btn('private','I’m '+name(i),callback),{cards:[{key:'sleeve',draw:Type.sleeve,stamp:3,seat:i}]})
+  const confirm=$('[data-act=private]')
+  confirm.disabled=true
+  setTimeout(()=>{confirm.disabled=false},400)
 }
+function coverSharedTurn(){
+  if(!g||g.solo||!privateTurns.has(activePhase))return
+  if(modal.open)modal.close()
+  transfer(currentPlayer,'Private turn',resumeTurn)
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)coverSharedTurn()})
+window.addEventListener('pagehide',coverSharedTurn)
 function roleDesc(i){
   const v=R.view(g,i)
-  if(v.role===2)return 'You’re Jensen. Keep your identity hidden and sign three Pay motions.'
-  if(v.role===0)return 'Find the CEO or sign three Fire motions. The other Fascists are hidden.'
-  const peers=v.allies.map(j=>name(j)+(g.roles[j]===2?' (CEO)':'')).join(', ')
-  return 'Protect Jensen and sign three Pay motions. Allies: '+peers+'.'
+  if(v.role===2)return 'You’re Jensen. Stay hidden and pass three Pay motions. You don’t know the other Founders.'
+  if(v.role===0)return 'Expose the CEO or pass three Fire motions. Your teammates are hidden.'
+  const peers=v.allies.filter(j=>j!==v.ceo).map(name)
+  return 'Protect '+name(v.ceo)+' (CEO) and pass three Pay motions.'+(peers.length?' Your fellow '+(peers.length===1?'Founder is ':'Founders are ')+peers.join(' and ')+'.':'')
+}
+function identity(i,action){
+  const {role,ceo,allies}=R.view(g,i)
+  // Only a Founder receives contacts. The crowned contact is always first.
+  const contacts=ceo===null?[]:[ceo,...allies.filter(j=>j!==ceo)]
+  return {cards:[{key:'role'+role,draw:()=>Type.role(role),seat:i,stamp:role,contacts,flip:true,action}]}
+}
+function recall(){
+  if(!$('[data-act=mine]'))return
+  const i=currentPlayer,back=resumeTurn
+  actions={}
+  render('peek',name(i)+' · '+R.titles[R.view(g,i).role],roleDesc(i),btn('hide','Hide my role',back),identity(i,'hide'))
 }
 function showRole(i){
   actions={};currentPlayer=i
-  const role=g.roles[i]
+  const role=R.view(g,i).role
   const ok=()=>{
     if(!g.solo&&i+1<g.seats.length)transfer(i+1,'Role card',()=>showRole(i+1))
     else if(g.solo)nominate()
     else {actions={};render('start','Roles dealt','Bring everyone back to the table.',btn('continue','Start meeting',nominate))}
   }
-  render('role',name(i)+' · '+R.titles[role],roleDesc(i),btn('ready',g.solo?'Take your seat':'Hide my role',ok),{cards:[{key:'role'+role,draw:()=>Type.role(role),flip:true,action:'ready'}]})
+  render('role',name(i)+' · '+R.titles[role],roleDesc(i),btn('ready',g.solo?'Take your seat':'Hide my role',ok),identity(i,'ready'))
 }
 function bot(i){return R.bot(R.view(g,i))}
 function nominate(selected=null){
@@ -161,12 +194,20 @@ function vote(i){
   render('vote','Approve '+name(g.nominee)+' as CFO?',name(g.chair)+' is chair. '+(g.solo?'':'Private vote for '+name(i)+'. ')+(g.failed?'Another rejection triggers a blind draw.':'A tie rejects the nomination.'),controls,{cards})
 }
 function cast(v){
+  // Keep the last ballot sealed until the device has been set down.
+  // Counting it early also changes the public log and rejection counter.
+  if(!g.solo&&g.votes.length===g.seats.length-1){
+    actions={}
+    render('public','Ballots sealed','Place the device where everyone can see it.',btn('show','Count votes',()=>{
+      R.cast(g,v)
+      rollcall()
+    }))
+    return
+  }
   R.cast(g,v)
   if(g.solo)while(g.phase==='vote')R.cast(g,bot(g.votes.length).vote())
   if(g.phase==='vote')return transfer(g.votes.length,'Election',()=>vote(g.votes.length))
-  if(!g.solo){
-    actions={};render('public','Ballots sealed','Place the device where everyone can see it.',btn('show','Count votes',rollcall))
-  }else rollcall()
+  rollcall()
 }
 function rollcall(){
   actions={}
@@ -244,11 +285,17 @@ function finish(){
   const victory=(g.roles[0]>0)===Boolean(g.winner)
   const ceo=g.roles.indexOf(2)
   const summary=(g.solo?(victory?'You won. ':'You lost. '):'')+name(ceo)+' was Jensen. '+(g.winner?'The Founders secure $50B.':'The Fascists take the board.')
-  render('end',g.winner?'Pay package approved':'Jensen fired',summary,btn('again','Play again',()=>start(g.solo,g.roster))+btn('menu','Main menu',intro,'dark'),{end:true})
+  const inspect=g.seats.map(i=>btn('inspect'+i,'Inspect '+name(i),()=>{
+    const back=resumeTurn
+    actions={}
+    render('inspect',name(i)+' · '+R.titles[g.roles[i]],['Wanted Jensen fired.','Backed the pay package.','Jensen held this seat.'][g.roles[i]],btn('hide','Back to results',back),identity(i,'hide'))
+  },'seatKey')).join('')
+  render('end',g.winner?'Pay package approved':'Jensen fired',summary+' Tap a pawn to see its role.',btn('again','Play again',()=>start(g.solo,g.roster))+btn('menu','Main menu',intro,'dark')+'<div class="keys">'+inspect+'</div>',{end:true})
   sound(victory?[262,330,392,523]:[294,246,196])
 }
 const stops=['jensen','tower','sam']
 function tour(id){
+  if(id&&!desk.state.hq)coverSharedTurn()
   const focus=desk.visit(id)
   const touring=Boolean(focus)
   document.body.classList.toggle('touring',touring)
@@ -287,7 +334,7 @@ function act(a){
   if(a==='close')return modal.close()
   if(a==='rules')return rules()
   if(a==='log'&&g)return log()
-  if(a==='mine'&&g?.solo)return popup('Your role · '+R.titles[g.roles[0]],'<p>'+roleDesc(0)+'</p>')
+  if(a==='mine'&&g)return recall()
   if(a==='home')return !g||activePhase==='end'?intro():popup('Leave this table?','<p>This ends the match and clears all secret roles.</p><div class="row"><button data-act="close" class="btn hot">Stay</button><button data-act="quit" class="btn dark">Leave</button></div>')
   if(a==='quit'){modal.close();return intro()}
   if(a==='more'||a==='less'){saveNames();baseCount=Math.min(10,Math.max(5,baseCount+(a==='more'?1:-1)));return setup(lastMode)}
@@ -302,6 +349,11 @@ window.addEventListener('keydown',e=>{
   if(desk?.state.hq){
     if(e.key==='Escape')return act('return')
     if(/^[123]$/.test(e.key))return tour(stops[Number(e.key)-1])
+  }
+  if(e.key==='Escape'&&!desk?.state.hq){
+    if(actions.hide)return act('hide')
+    if(activePhase==='role')return act('ready')
+    return coverSharedTurn()
   }
   if(e.key==='0')desk?.reset()
   if(e.key.startsWith('Arrow')){e.preventDefault();desk?.nudge(e.key)}

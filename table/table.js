@@ -165,7 +165,7 @@ function makeTable(canvas,notify){
         m.defines={BADGE:1}
         m.onBeforeCompile=tableShadows
       }
-      if(['mat','wood','cover','memo','scoreboard','coverfire','coverpay'].includes(key))m.onBeforeCompile=tableShadows
+      if(['mat','wood','cover','memo','scoreboard','coverfire','coverpay','folio'].includes(key))m.onBeforeCompile=tableShadows
       return m
     })
     const a=mesh(g,geometry,mat,x,y,z,false)
@@ -224,7 +224,17 @@ function makeTable(canvas,notify){
   rim.position.set(6,2,-8);scene.add(rim)
   const warm=new T.PointLight(0xffc680,17,16,2)
   warm.position.set(-4.5,5.1,-3);scene.add(warm)
-  function pawn(parent,x,z,color,size=1){
+  function signet(parent,x,y,z,r,id){
+    const g=group(parent,x,y,z)
+    g.scale.setScalar(r)
+    lathe(g,0,0,0,[[0,0],[.94,0],[1,.024],[1,.075],[.968,.113],[.92,.14],[.89,.14],[.861,.102],[0,.102]],brass,'signet')
+    const enamel=get(cache,'enamel'+id,()=>new T.MeshPhongMaterial({
+      map:texture('stamp'+id,()=>Type.seal(id)),specular:0x372b21,shininess:55
+    }))
+    mesh(g,get(geo,'enamel',()=>new T.CircleGeometry(.888,56)),enamel,0,.116,0,false).rotation.x=-pi/2
+    return g
+  }
+  function pawn(parent,x,z,color,size=1,office=null){
     const g=group(parent,x,0,z)
     g.scale.setScalar(size)
     shadow(g,.01,.01,1.17,1.17,.92,.5)
@@ -241,6 +251,41 @@ function makeTable(canvas,notify){
     lathe(g,0,0,0,[[.491,.18],[.516,.193],[.517,.225],[.495,.241]],brass,'ring')
     lathe(g,0,0,0,[[.231,1.002],[.27,1.014],[.274,1.046],[.245,1.071],[.173,1.082]],brass,'collar')
     mesh(g,get(geo,'sphere',()=>new T.SphereGeometry(.363,48,32)),lacquer,0,1.374,0)
+    // A neutral tie is common to every director. Only a private display
+    // figure or a publicly revealed seat can wear an allegiance pin.
+    if(office===null){
+      const tie=group(g,0,.646,.254)
+      tie.rotation.x=-.36
+      const cut=get(geo,'tie',()=>{
+        const shape=new T.Shape()
+        shape.moveTo(0,-.248);shape.lineTo(-.081,-.145);shape.lineTo(-.033,.144)
+        shape.lineTo(.033,.144);shape.lineTo(.081,-.145);shape.closePath()
+        return new T.ExtrudeGeometry(shape,{depth:.024,bevelSize:.008,bevelThickness:.006,bevelSegments:1})
+      })
+      mesh(tie,cut,brass)
+      box(tie,0,.181,.013,.093,.093,.046,brass).rotation.z=pi/4
+    }else{
+      signet(g,0,.619,.279,.239,office).rotation.x=1.07
+      if(office===2){
+        lathe(g,0,0,0,[[.245,1.574],[.322,1.606],[.31,1.651],[.28,1.665],[.24,1.632]],brass,'circlet')
+        const crown=get(geo,'crown',()=>{
+          const form=new T.LatheGeometry([[.284,1.62],[.306,1.73],[.269,1.73],[.246,1.62]].map(([r,h])=>new T.Vector2(r,h)),64)
+          const v=form.attributes.position
+          for(let j=0;j<v.count;j++){
+            if(v.getY(j)<1.7)continue
+            const tip=Math.pow(Math.cos(Math.floor(j/4)*pi/8),4)
+            v.setXYZ(j,v.getX(j)*(1+.119*tip),1.715+.162*tip,v.getZ(j)*(1+.119*tip))
+          }
+          form.computeVertexNormals()
+          return form
+        })
+        mesh(g,crown,brass)
+        for(let j=0;j<8;j++){
+          const theta=j*pi/4
+          mesh(g,get(geo,'finial',()=>new T.SphereGeometry(.034,10,8)),brass,.323*Math.sin(theta),1.871,.323*Math.cos(theta))
+        }
+      }
+    }
     return g
   }
   function coin(parent,x,y,z,color=brass,size=1){
@@ -273,6 +318,9 @@ function makeTable(canvas,notify){
     if(shade)shadow(parent,x+.023,z+.027,w*1.015,d*1.02,.69,.055,Math.max(.004,y-.007)).rotation.z=angle
     slab(pivot,0,-depth/2,0,w,depth,d,.071,'#ead9b9',Math.min(depth*.27,.016))
     face(pivot,0,depth/2+.002,0,w-.012,d-.012,.069,front.key,front.draw)
+    if(front.stamp!==undefined){
+      signet(pivot,0,depth/2+.004,-d*96/1008,w*.205,front.stamp)
+    }
     if(back)face(pivot,0,-depth/2-.002,0,w-.012,d-.012,.069,back,()=>Print.card('','hidden'),true)
     return pivot
   }
@@ -398,13 +446,21 @@ function makeTable(canvas,notify){
     const accent=player.tone||'#243131'
     const name=player.name.toUpperCase()
     const texkey='seat:'+name+':'+display+':'+accent+':'+Number(!!player.selected)
-    const figure=pawn(p,0,0,playerColors[index],.86)
+    const figure=pawn(p,0,0,playerColors[index],.86,player.revealed)
     const plate=group(p,0,.08,.814)
     plate.rotation.x=plateAngle
     slab(plate,0,.002,0,2.217,.19,.861,.069,'#38211a',.038)
     slab(plate,0,.187,0,2.19,.041,.836,.048,brass,.011)
     face(plate,0,.231,0,2.135,.79,.031,texkey,()=>Type.badge(name,display,accent,player.selected))
     shadow(p,0,.855,2.38,.98,.7,.09)
+    if(player.revealed!==undefined){
+      const medal=signet(p,.812,.113,-.014,.339,player.revealed)
+      medal.rotation.x=.3
+      shadow(p,.814,.025,.79,.72,.68,.5)
+      drop(medal,1.35,64*index,pi*2)
+      hit(p,'inspect'+index)
+      p.userData.lift=figure
+    }
     if(player.choice){
       hit(p,player.choice)
       const halo=mesh(p,get(geo,'ring',()=>new T.RingGeometry(.554,.603,48)),material('+#ffc666'),0,.015,0,false)
@@ -419,6 +475,62 @@ function makeTable(canvas,notify){
     if(player.mark){
       const token=coin(p,-.74,.013,-.14,brass,.65)
       drop(token,1,.08)
+    }
+  }
+  function credential(parent,model,mobile){
+    const item=model.cards[0],{seat,stamp}=item
+    const book=group(parent,0,0,mobile?.33:.04)
+    book.scale.setScalar(mobile?.937:1.036)
+    shadow(book,.095,.124,8.52,6.57,.73,.035)
+    shadow(book,.052,.03,8.39,6.26,.92,.026,.009)
+    slab(book,0,.012,0,8.36,.274,6.254,.171,'#201710',.059)
+    slab(book,0,.072,0,8.37,.054,6.259,.17,brass,.016)
+    slab(book,0,.212,0,8.33,.139,6.22,.155,'#0e2926',.039)
+    const contacts=item.contacts||[]
+    face(book,0,.354,0,8.267,6.15,.129,contacts.length?'roster':'folio',()=>Type.folio(contacts.length))
+    for(const z of [-2.43,-1.82,1.82,2.43]){
+      const ring=mesh(book,get(geo,'binder',()=>new T.TorusGeometry(.242,.039,10,32)),brass,0,.317,z)
+      ring.scale.y=.834
+    }
+    for(const x of [-3.962,3.962])for(const z of [-2.932,2.932]){
+      slab(book,x,.331,z,.341,.052,.29,.065,brass,.023)
+      cylinder(book,x,.387,z,.038,.014,'#543b19',16)
+    }
+    const stand=group(book,-2.097,.361,.282,.035)
+    shadow(stand,.08,.03,2.79,2.86,.8,.23,.004)
+    slab(stand,0,0,0,2.63,.18,2.74,.214,'#0c1a1a',.054)
+    slab(stand,0,.139,0,2.62,.064,2.73,.212,brass,.022)
+    slab(stand,0,.199,0,2.54,.049,2.64,.16,'#173834',.014)
+    const bust=group(stand,0,.254,-.241)
+    cylinder(bust,0,.065,0,.966,.139,brass)
+    cylinder(bust,0,.14,0,.912,.091,'#10181a')
+    const figurine=pawn(bust,0,0,playerColors[seat],1.51,stamp===3?null:stamp)
+    figurine.position.y=.179
+    const nameplate=group(stand,0,.442,1.098)
+    nameplate.rotation.x=.36
+    slab(nameplate,0,0,0,2.524,.096,.885,.057,brass,.028)
+    const name=model.players[seat].name.toUpperCase()
+    face(nameplate,0,.099,0,2.45,.815,.043,'owner:'+seat+':'+name,
+      ()=>Type.badge(name,'SEAT  '+String(seat+1).padStart(2,'0'),'#1c3a39'))
+    // Reuse the seat paint and crown to help Founders recognise allies
+    // when the folio closes and the neutral pieces return to the table.
+    contacts.forEach((id,j)=>{
+      const step=Math.min(1.79,3.36/contacts.length)
+      const tag=group(book,-2.087+(j-(contacts.length-1)/2)*step,.36,2.278)
+      const width=step-.056,label=width-.461
+      slab(tag,0,0,0,width,.078,.654,.046,brass,.015)
+      const title=model.players[id].name.toUpperCase()
+      face(tag,.194,.081,0,label,.589,.026,'ally:'+label+':'+j+':'+title,()=>Type.contact(title,j===0,label/.589))
+      pawn(tag,.217-width/2,.087,playerColors[id],.316,j===0?2:1).position.y=.081
+    })
+    const hold=group(book,2.036,1.37,.06,-.037)
+    shadow(book,2.058,.15,3.79,5.18,.35,.046,.36)
+    const paper=card(hold,0,0,0,3.702,5.183,0,item,'back',.088,false)
+    paper.rotation.x=.38
+    drop(paper,item.flip?1.93:.56,0,item.flip?pi:.18)
+    if(item.action){
+      hit(hold,item.action)
+      hold.userData.lift=paper;hold.userData.defaultY=paper.position.y
     }
   }
   function socket(board,x,z,side){
@@ -437,6 +549,11 @@ function makeTable(canvas,notify){
     dynamic.clear()
     animations=[];interactive.length=0;hover=null
     const mobile=w/h<.86,n=model.players.length
+    if(model.cards?.[0]?.seat!==undefined){
+      if(!mobile)stack(dynamic,-7.96,-.56,1.89,2.65,Math.max(1,model.left),.095).visible=model.left>0
+      credential(dynamic,model,mobile)
+      return
+    }
     const board=group(dynamic,0,0,mobile?-.32:-.47)
     board.scale.setScalar(mobile?.906:1)
     shadow(board,.09,.13,7.83,4.77,.71,.057)
@@ -486,11 +603,14 @@ function makeTable(canvas,notify){
     }
   }
   function change(view){
+    // A hidden tab may suspend animation frames. Cover the old canvas
+    // synchronously until a complete replacement frame has been presented.
+    if(view.cover)canvas.style.visibility='hidden'
     live=view;state.view='play';dynamic.visible=true;base.visible=false
     props.position.x=1.12
     const lastYaw=state.yaw
     if(!state.playing){state.playing=true;dealtAt=performance.now();reset()}
-    else if(Math.abs(lastYaw)>.38||state.zoom>1.21||state.zoom<.79)reset()
+    else if(view.cards?.[0]?.stamp!==undefined||Math.abs(lastYaw)>.38||state.zoom>1.21||state.zoom<.79)reset()
     started=performance.now();renderer.shadowMap.needsUpdate=true
     gameBoard(view);invalidate()
   }
@@ -650,6 +770,7 @@ function makeTable(canvas,notify){
     updateCamera(t)
     const playing=animate(t),turning=state.hq&&hq.animate(t)
     renderer.render(scene,camera)
+    if(canvas.style.visibility)canvas.style.visibility=''
     if(playing||travel||flight||turning)invalidate()
   }
   function invalidate(){if(!frame)frame=requestAnimationFrame(draw)}

@@ -86,13 +86,17 @@ const Rules=(()=>{
     const counts=g.seats.map(i=>g.votes.filter(v=>v===i).length)
     const pick=counts.findIndex(n=>n>g.seats.length/2)
     const success=pick!==-1&&g.roles[pick]===2
-    g.history.push({kind:'inquiry',votes:g.votes.slice(),counts,pick,success})
+    // The inquiry is anonymous. Keep the tally, never the list of who
+    // suspected whom in the public record or the views used by bots.
+    g.history.push({kind:'inquiry',counts,pick,success})
+    g.votes=[]
     g.phase='finding'
     if(success){g.winner=FIRE;g.finish='inquiry'}
   }
   function view(g,i){
     const role=g.roles[i]
     return {i,role,team:Number(role>0),seats:g.seats,chair:g.chair,nominee:g.nominee,claim:g.claim,
+      ceo:role===1?g.roles.indexOf(2):null,
       pair:g.phase==='recommend'&&i===g.chair?g.pair.slice():null,
       allies:role===1?g.seats.filter(j=>j!==i&&g.roles[j]>0):[],
       history:g.history,score:g.score.slice(),eligible:eligible(g),failed:g.failed}
