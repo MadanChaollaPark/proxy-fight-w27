@@ -27,7 +27,7 @@ body:not(.in-game) .record,.title .record{display:none}
 .title .bar{position:absolute;inset:0 0 auto}
 .title #app{min-height:100svh;display:flex;align-items:center;padding:100px 0 84px 7.3vw}
 .start{position:relative;isolation:isolate}
-h1{width:max-content;text-transform:uppercase;font:400 min(14vw,20svh)/.99 var(--display);letter-spacing:-.015em;margin-left:-.023em;filter:drop-shadow(1px 4px #12100e40)}
+h1{width:max-content;text-transform:uppercase;font:400 min(12vw,18svh)/.99 var(--display);letter-spacing:-.015em;margin-left:-.023em;filter:drop-shadow(1px 4px #12100e40)}
 h1 span,h1 strong{display:block;font-weight:400;background-image:linear-gradient(#fff0d5ce,#fff0d5ce),url(assets/grain.webp);background-size:auto,148px;color:transparent;background-clip:text;-webkit-background-clip:text}
 h1 strong{background-image:linear-gradient(#ff5021d9,#ff5021d9),url(assets/grain.webp);padding:0 .03em .045em 0}
 .start p{font-size:clamp(16px,min(1.52vw,2.45svh),25px);line-height:1.45;letter-spacing:-.025em;color:#f5eddf;margin:clamp(16px,3vh,34px) 0 clamp(22px,4.1vh,42px);text-shadow:0 1px 9px #000}
@@ -44,7 +44,7 @@ footer{position:absolute;bottom:22px;right:var(--edge);font:10px var(--mono);col
   .desk{background-size:auto 88%;background-position:50% 42%;mask-image:linear-gradient(transparent,#000 20%,#000 78%,transparent)}
   .title #app{padding-left:5vw}
   .scenery::after{background:linear-gradient(90deg,#07090bfa,#07090b98 38%,transparent 68%)}
-  h1{font-size:14vw}
+  h1{font-size:11.8vw}
 }
 @media(min-aspect-ratio:19/10){.desk{background-size:auto 111%;background-position:86% 50%;mask-image:linear-gradient(90deg,transparent 25%,black 50%,black 91%,transparent)}}
 @media(max-width:800px) and (orientation:portrait), (max-width:560px){

@@ -11,7 +11,7 @@
  .desk{background-position:89% 50%}
  .scenery::after{background:linear-gradient(0deg,transparent 87%,#030607a6),radial-gradient(ellipse 190px 90px at left top,#070705cc,transparent)}
  .wordmark{text-shadow:0 1px 4px #000}
- h1{font-size:min(18.6vw,113px)}
+ h1{font-size:min(13.6vw,87px)}
 }
 body.in-game{background:#0e1010}
 .in-game .scenery{z-index:0}
@@ -190,3 +190,49 @@ dialog>.action{width:100%}
 .slips.disks button::before{display:none}
 .slips.disks button:focus-visible{outline:2px dashed var(--paper);outline-offset:-6px}
 @media(max-height:760px) and (min-width:701px){.slips.disks{max-width:456px}.delegation{margin:18px auto}}
+/* The floor */
+.floor .stage{max-width:740px}
+.transcript{display:grid;gap:5px;margin:22px auto 25px;max-width:630px}
+.speech{display:grid;grid-template-columns:auto 1fr auto;gap:14px;padding:11px 15px;align-items:center;background:#191a1afb;border:1px solid var(--line);border-radius:6px;text-align:left}
+.speech .portrait{width:49px;border-radius:2px}
+.speaker{line-height:1.25;font-size:17px}
+.speaker small{color:#bcb6ad;font-size:10px;padding-left:5px}
+.stage .speech p{font-size:15px;line-height:1.4;margin:4px 0 0}
+.speech>span:last-child,.declared{font:13px var(--mono);text-transform:uppercase;letter-spacing:.04em}
+.declared{font-size:12px}
+.declared.fire{color:#a02d0c}.declared.pay{color:#205918}
+.floor h3{font-size:23px;margin:12px 0 0}
+.stage .pitchtip{margin:4px auto;font-size:15px}
+.floor .actions{margin-top:16px}
+.promise.fire{background:#ff683f;color:#24100b;border-bottom:3px solid #a03819}
+.promise.pay{background:#b9ed8d;color:#192910;border-bottom:3px solid #709653}
+.promise:hover{filter:brightness(1.11)}
+.links.solo>div{grid-template-columns:30px 1fr .72fr 1fr 1fr}
+.links.solo.open>div{grid-template-columns:30px 1fr .7fr 1fr 1fr .65fr}
+.links.solo .pay,.links.solo .fire{font:12px var(--mono)}
+@media(min-width:701px) and (max-height:820px){
+ .floor h2{font-size:47px}
+ .speech{padding:8px 12px}
+ .transcript{margin:15px auto}
+ .speech .portrait{width:42px}
+ .floor .actions{margin-top:11px}
+ .stage .speech p{margin:2px 0 0}
+}
+@media(max-width:700px){
+ .speech{padding:10px;gap:9px}
+ .speech .portrait{width:36px}
+ .stage .speech p{font-size:13px}
+ .speaker{font-size:15px}
+ .speaker small{font-size:9px;display:none}
+ .speech>span:last-child{font-size:11px}
+ .floor .actions{gap:8px}
+ .promise.action{font-size:15px;gap:4px;padding:8px 4px;flex:1;min-width:125px;min-height:48px}
+ .promise svg{width:17px}
+ .floor h3{font-size:20px}
+ .stage .pitchtip{font-size:14px}
+ .links.solo .pay,.links.solo .fire{font-size:10px}
+ .links.solo.open>div{grid-template-columns:1fr .8fr 1fr 1fr .68fr}
+ .links.solo.open .portrait{display:none}
+ .links.solo.open b{font-size:13px}
+ .links.solo.open em{font-size:9px}
+}

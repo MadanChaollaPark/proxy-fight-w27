@@ -45,6 +45,7 @@ function tag(v,label){return `<span class="${side(v)}">${label|| (v?'Pay':'Fire'
 function escapeHTML(v){return v.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')}
 function round(){return game.rounds.length+1}
 function home(){
+  Room.stop()
   Badge.stop()
   game=null;phase='home'
   document.body.className='title'
@@ -52,6 +53,7 @@ function home(){
   window.scrollTo(0,0)
 }
 function show(key,html){
+  Room.stop()
   Badge.stop()
   phase=key
   document.body.className='in-game '+key
@@ -72,7 +74,7 @@ function help(){
   <h3>02　Give someone your proxy</h3>
   <p>You cast one ballot and give one extra vote to another director. It copies <b>their</b> ballot. You can’t pick yourself or the same director twice in a row. Several directors can back the same person.</p>
   <h3>03　Read the room</h3>
-  <p>Each private leak tells the truth about a pair of directors. After the first meeting, you can also audit one ballot from the previous vote. People can bluff. Their votes may differ from their roles.</p>
+  <p>In solo play, a promise can win you proxies. It doesn’t bind your vote. Bots weigh promises and may distrust you if an audit catches a lie.</p><p>Each private leak tells the truth about a pair of directors. After the first meeting, you can also audit one ballot from the previous vote. People can bluff. Their votes may differ from their roles.</p>
   <h3>04　Reach seven or take the deal</h3>
   <p>There are ten votes. ${tag(0,'7 or more Fire votes')} win a dismissal point. Otherwise ${tag(1,'Pay wins')}, even at 6–4. Everyone sees who backed whom, but the individual ballots stay sealed until the end.</p>
   <p>In pass &amp; play, discuss before voting. Look away when someone else holds the device.</p></div>${action('close','Got it','orange','check')}`)
@@ -82,7 +84,7 @@ function minutes(){
   popup('Meeting minutes',game.rounds.length?(over?'<p>Last column shows each director’s own ballot.</p>':'')+game.rounds.map((r,k)=>`<section class="minutes"><h3>Meeting 0${k+1}　${tag(0,r.totals[0]+' Fire')} · ${tag(1,r.totals[1]+' Pay')}</h3>${links(r,over)}</section>`).join(''):'<p>No ballots counted yet. Proxy assignments and totals will appear here.</p>')
 }
 function links(result,over=false){
-  return `<div class="links">${result.links.map((to,i)=>`<div>${portrait(i)}<b>${names[i]}</b><em>backed</em><b>${names[to]}</b>${over?tag(result.votes[i],result.votes[i]?'Pay':'Fire'):''}</div>`).join('')}</div>`
+  return `<div class="links ${game.solo?"solo":""} ${over?"open":""}">${result.links.map((to,i)=>`<div>${portrait(i)}<b>${names[i]}</b><em>backed</em><b>${names[to]}</b>${game.solo?tag(result.claims[i],result.claims[i]?"Said Pay":"Said Fire"):""}${over?tag(result.votes[i],result.votes[i]?'Pay':'Fire'):''}</div>`).join('')}</div>`
 }
 function score(n){
   const pips=v=>[0,1].map(k=>`<i class="${game.score[v]>k?'won':''}"></i>`).join('')
@@ -143,9 +145,119 @@ function decode(text){
 function tipText(t){
   return `<b>${names[t.a]}</b> and <b>${names[t.b]}</b> are on ${t.same?'the same team':'opposite teams'}.`
 }
+const lines=[
+  null,
+  [
+    ['That raise buys our entire next fund.','A moat is not a retirement plan.','I have a replacement on Sand Hill Road.'],
+    ['Our LPs like the jacket.','Renew him. I already priced the next round.','Pay up. My carry depends on it.']
+  ],
+  [
+    ['I want GPUs, not another keynote.','Even our interns ship more often.','We can run the company on a smaller model.'],
+    ['He got our cluster power before Demo Day.','Who else can get us ten thousand GPUs?','Fine. But he takes pager duty.']
+  ],
+  [
+    ['I checked. The jacket belongs to the company.','His vesting cliff is tonight.','My termination letter is already signed.'],
+    ['We owe more if he walks.','The board already promised him the moon.','Pay him before someone reads clause eleven.']
+  ],
+  [
+    ['His bonus is bigger than our TAM.','That’s twelve lifetimes of runway.','I can’t put a jacket on the balance sheet.'],
+    ['The wire is queued. Don’t make me cancel it.','He doubled revenue. I checked twice.','Fine. All stock. No cash.']
+  ]
+]
+// The 3D table replaces the portrait list when a WebGL context is available.
+function seatScene(mode){
+  const promise=mode==='floor'
+  const options=Board.choices(game,player)
+  const entries=seats.filter(i=>i!==player).map(i=>({i,ok:promise||options.includes(i)}))
+  const stage=$('.stage')
+  const el=document.createElement('div')
+  el.className='room-view'
+  el.setAttribute('aria-label',promise?'Select a director to hear their pitch':'Choose a director for your proxy')
+  el.innerHTML=entries.map(({i,ok})=>`<button class="seat" data-seat="${i}" ${ok?'':'disabled'}><b>${names[i]}</b>
+    <small>${ok?(game.solo?tag(game.claims[round()-1][i],game.claims[round()-1][i]?'Says Pay':'Says Fire'):people[i][1]):'Last proxy'}</small></button>`).join('')
+  const area=promise?$('.transcript'):$('.candidates')
+  area.before(el)
+  document.body.classList.add('board')
+  const hint=document.createElement('div')
+  hint.className='room-hint'
+  hint.innerHTML=`<span>↔　Drag to look around</span>`
+  el.append(hint)
+  const reply=document.createElement('div')
+  reply.className='reply'
+  reply.setAttribute('aria-live','polite')
+  function hear(i){
+    const k=round()-1,v=game.claims[k][i]
+    reply.innerHTML=`${portrait(i)}<div><strong>${names[i]}</strong> <span>“${lines[i][v][k]}”</span></div>`
+    el.querySelectorAll('.seat').forEach(b=>b.classList.toggle('talking',Number(b.dataset.seat)===i))
+    play([246+i*35,336+i*55])
+  }
+  function select(i){
+    if(promise)return hear(i)
+    chosen=i;play([285,420]);confirmVote()
+  }
+  let loaded=false
+  try{ loaded=Room.mount(el,entries,mode,select) }
+  catch(e){console.warn('Using director cards',e)}
+  if(!loaded){document.body.classList.remove('board');el.remove();return}
+  area.hidden=true
+  if(!promise)el.querySelectorAll('.seat').forEach(b=>b.dataset.do='choose')
+  const panel=document.createElement('div')
+  panel.className='console'
+  const text=stage.querySelector('h2 + p')
+  const heading=stage.querySelector('h2')
+  const identity=stage.querySelector('.identity')
+  const row=document.createElement('div')
+  row.className='boardcopy'
+  row.append(identity,heading,text)
+  panel.append(row)
+  if(promise){
+    heading.textContent='What will you promise?'
+    text.textContent='Pick a director to hear their pitch. Anyone can bluff.'
+    const comms=document.createElement('div')
+    comms.className='comms'
+    comms.append(reply,stage.querySelector('.actions'))
+    stage.querySelector('h3').remove()
+    stage.querySelector('.pitchtip').remove()
+    panel.append(comms)
+    hear(1)
+  }else{
+    text.textContent='Pick a director above. They get an extra vote.'
+    const intel=stage.querySelector('.intel')
+    panel.append(intel)
+    row.append(stage.querySelector('.hint'))
+  }
+  stage.append(panel)
+}
+function floor(){
+  const k=game.rounds.length
+  const speeches=game.claims[k].map((v,i)=>i?`<div class="speech">
+    ${portrait(i)}<div><div class="speaker">${names[i]} <small>${people[i][1]}</small></div>
+    <p>${lines[i][v][k]}</p></div>${tag(v)}</div>`:'').join('')
+  show('floor',`${score(round())}${privateHeader()}
+    <h2>Talk to the board</h2>
+    <p>These are promises, not votes. Directors can lie.</p>
+    <div class="transcript">${speeches}</div>
+    <h3>What will you promise?</h3>
+    <p class="pitchtip">Attract proxies with a promise. You can vote differently.</p>
+    <div class="actions">${action('pledgeFire','Promise Fire','promise fire','fire')}${action('pledgePay','Promise Pay','promise pay','dollar')}</div>`)
+  seatScene('floor')
+}
+function pledge(v){
+  game.claims[game.rounds.length][0]=v
+  proxy()
+}
+function said(i){
+  if(!game.solo)return ''
+  const v=game.claims[game.rounds.length][i]
+  return `<span class="declared ${side(v)}">Says ${v?'Pay':'Fire'}</span>`
+}
+function auditLine(a){
+  const v=game.rounds[a.round].claims[a.target]
+  return `<p>Last meeting, <b>${names[a.target]}</b> ${v!==null?'promised '+tag(v)+' and ':''}voted ${tag(a.vote)}.</p>`
+}
 function meeting(){
   player=0;chosen=null
-  if(game.solo)return proxy()
+  if(game.solo)return floor()
   show('meeting',`${score(round())}<div class="column"><div class="pile">${seats.map(i=>portrait(i)).join('')}</div>
     <h2>Open the floor</h2><p>Ask for a proxy. Promise a vote. You’re free to bluff.</p>
     <p>${tag(0,'7 Fire votes')} win the meeting. Otherwise ${tag(1,'Pay wins')}. First to two wins decides Jensen’s fate.</p>
@@ -160,16 +272,17 @@ function proxy(){
   const audit=game.audits[player].find(a=>a.round===round()-2)
   const cards=seats.filter(i=>i!==player).map(i=>{
     const ok=available.includes(i)
-    return `<button class="candidate" data-do="choose" data-seat="${i}" ${ok?'':'disabled'}>${portrait(i)}<span>${names[i]}</span><small>${ok?people[i][1]:'Last proxy'}</small></button>`
+    return `<button class="candidate" data-do="choose" data-seat="${i}" ${ok?'':'disabled'}>${portrait(i)}<span>${names[i]}</span>${game.solo&&ok?said(i):'<small>'+(ok?people[i][1]:'Last proxy')+'</small>'}</button>`
   }).join('')
   show('proxy',`${score(round())}${privateHeader()}<h2>Who gets your proxy?</h2>
     <p>Give a director an extra vote. It follows <b>their</b> ballot.</p>
     <div class="candidates">${cards}</div>
     <div class="intel"><div class="eyebrow">${icon('eye')} Private leaks</div>
     ${tips.map(t=>`<p>${tipText(t)}</p>`).join('')}
-    ${audit?`<p>Last meeting, <b>${names[audit.target]}</b> voted ${tag(audit.vote)}.</p>`:''}
+    ${audit?auditLine(audit):''}
     ${round()>1&&!audit?action('audit','Audit a past vote','secondary','record'):''}</div>
     <div class="hint">${game.roles[player]?'Back a Founder to secure 4 Pay votes.':'Back a Fascist to reach 7 Fire votes.'}</div>`)
+  seatScene('proxy')
 }
 function auditMenu(){
   popup('Audit one ballot',`<p>See one vote from meeting 0${round()-1}. You can check just one director this meeting.</p>
@@ -177,7 +290,7 @@ function auditMenu(){
 }
 function confirmVote(){
   show('vote',`${score(round())}${privateHeader()}<h2>Cast your ballot</h2>
-    <p>Your vote is secret. Your choice of proxy will be public.</p>
+    <p>${game.solo?"You promised "+tag(game.claims[round()-1][0])+". You can break that promise.":"Your vote is secret. Your choice of proxy will be public."}</p>
     <div class="delegation">${portrait(chosen)}<div><small>Your proxy</small><b>${names[chosen]}</b></div>
       <button class="iconbtn" data-do="change" aria-label="Change proxy">${icon('edit')}</button></div>
     <div class="slips">
@@ -243,6 +356,7 @@ function act(a,el){
     case 'next':return meeting()
     case 'ballot':return pass('vote')
     case 'open':case 'change':return proxy()
+    case 'pledgeFire':case 'pledgePay':return pledge(Number(a==='pledgePay'))
     case 'audit':return auditMenu()
     case 'inspect':Board.inspect(game,player,Number(el.dataset.seat));modal.close();return proxy()
     case 'choose':chosen=Number(el.dataset.seat);return confirmVote()

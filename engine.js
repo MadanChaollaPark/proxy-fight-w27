@@ -24,7 +24,12 @@ const Board = (() => {
       }
       return shuffle(pairs).slice(0,3)
     })
-    return {solo,roles,tips,ballots:[],score:[0,0],rounds:[],audits:seats.map(()=>[])}
+    // Bots announce a public position before seeing any votes.
+    const claims=Array.from({length:3},()=>roles.map((role,i)=>{
+      if(!solo||i===0)return null
+      return Math.random()<[0,.67,.73,.62,.58][i]?role:1-role
+    }))
+    return {solo,roles,tips,claims,ballots:[],score:[0,0],rounds:[],audits:seats.map(()=>[])}
   }
   function choices(g,i){
     const prev=g.rounds.at(-1)?.links[i]
@@ -44,7 +49,7 @@ const Board = (() => {
     const votes=g.ballots.map(b=>b.v), links=g.ballots.map(b=>b.proxy)
     const pay=votes.reduce((sum,v,i)=>sum+v+votes[links[i]],0)
     const winner=pay>=4?PAY:FIRE
-    const result={votes,links,totals:[10-pay,pay],winner}
+    const result={votes,links,claims:[...g.claims[g.rounds.length]],totals:[10-pay,pay],winner}
     g.score[winner]++
     g.rounds.push(result)
     g.ballots=[]
@@ -52,7 +57,7 @@ const Board = (() => {
   }
   // Enumerate the ten possible teams. Private leaks rule out impossible teams.
   // Ballots can be bluffs, so audit and endorsement evidence is probabilistic.
-  function beliefs(i,role,tips,minutes,audits){
+  function beliefs(i,role,tips,minutes,audits,claims=[]){
     const weights=seats.map(()=>0)
     let total=0
     for(const x of seats)for(const y of seats){
@@ -60,6 +65,12 @@ const Board = (() => {
       const team=seats.map(k=>Number(k===x||k===y))
       if(team[i]!==role || tips.some(t=>(team[t.a]===team[t.b])!==t.same))continue
       let w=1
+      for(const k of seats){
+        if(k===i||claims[k]==null)continue
+        const caught=audits.some(a=>a.target===k&&minutes[a.round].claims?.[k]!=null&&minutes[a.round].claims[k]!==a.vote)
+        const strength=caught ? .81 : 1.52
+        if(claims[k]===team[k])w*=strength
+      }
       for(const a of audits)w*=team[a.target]===a.vote?9:1
       for(const {links,totals} of minutes){
         let pay=2
@@ -78,8 +89,8 @@ const Board = (() => {
     const role=g.roles[i],options=choices(g,i)
     const tips=g.tips[i].slice(0,g.rounds.length+1)
     if(g.rounds.length)inspect(g,i,pick(options))
-    const minutes=g.rounds.map(({links,totals})=>({links,totals}))
-    const trust=beliefs(i,role,tips,minutes,g.audits[i])
+    const minutes=g.rounds.map(({links,totals,claims})=>({links,totals,claims}))
+    const trust=beliefs(i,role,tips,minutes,g.audits[i],g.claims[g.rounds.length])
     const max=Math.max(...options.map(j=>trust[j]))
     const best=options.filter(j=>trust[j]>=max-.001)
     const candidate=Math.random()<.16?pick(options):pick(best)
